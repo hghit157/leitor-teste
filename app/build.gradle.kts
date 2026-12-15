@@ -14,8 +14,19 @@ android {
         applicationId = "com.multifontes.leitor.teste"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.4.0"
+        versionCode = 5
+        versionName = "1.4.1"
+    }
+
+    // 1.4.1: só arm64-v8a — o APK universal da 1.4.0 (~520 MB) não
+    // baixa no telemóvel do usuário; o Edge 30 Pro é arm64-v8a.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
+        }
     }
 
     // OpenCV e libmpv trazem o mesmo libc++_shared.so; sem isto o
