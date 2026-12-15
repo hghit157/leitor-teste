@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,16 +137,27 @@ class SettingsViewModel(
 
     // ------------------------------------------------------------------
     // Sincronização WebDAV (função 4 da 1.4.0).
+    //
+    // 1.4.2: criação protegida — abrir os Ajustes fechava o app na
+    // 1.4.0 (vídeo 15/12 ~15:14: tocar na engrenagem fecha o app sem
+    // mostrar nada). O suspeito é um dos três subsistemas novos que
+    // nascem no construtor deste ViewModel (WebDAV, OPDS, ML Kit):
+    // se um deles rebentar ao nascer (ex.: RemoteModelManager do ML
+    // Kit sem Play Services, NanoHTTPD, DataStore), o ViewModel
+    // morre e a tela nunca aparece. Cada um nasce agora dentro de
+    // runCatching e vira null; a tela mostra o aviso e o resto
+    // continua a funcionar.
     // ------------------------------------------------------------------
 
-    private val webDavSync = WebDavSync(appContext)
+    private val webDavSync: WebDavSync? =
+        runCatching { WebDavSync(appContext) }.getOrNull()
 
     /** Configuração atual (null quando nunca foi guardada). */
-    val webDavConfig: StateFlow<WebDavConfig?> = webDavSync.configFlow()
+    val webDavConfig: StateFlow<WebDavConfig?> = (webDavSync?.configFlow() ?: flowOf(null))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** true quando há URL de WebDAV guardada. */
-    val webDavConfigured: StateFlow<Boolean> = webDavSync.isConfigured()
+    val webDavConfigured: StateFlow<Boolean> = (webDavSync?.isConfigured() ?: flowOf(false))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _syncing = MutableStateFlow(false)
@@ -161,8 +173,13 @@ class SettingsViewModel(
 
     /** Guarda URL, usuário e senha do servidor WebDAV. */
     fun saveWebDavConfig(url: String, user: String, pass: String) {
+        val sync = webDavSync
+        if (sync == null) {
+            _webDavMessage.value = "Sincronização indisponível neste aparelho."
+            return
+        }
         viewModelScope.launch {
-            runCatching { webDavSync.saveConfig(url, user, pass) }
+            runCatching { sync.saveConfig(url, user, pass) }
                 .onSuccess { _webDavMessage.value = "Configuração WebDAV guardada." }
                 .onFailure { e ->
                     _webDavMessage.value = "Falha ao guardar: ${errorMessage(e)}"
@@ -172,17 +189,28 @@ class SettingsViewModel(
 
     /** Liga/desliga o upload automático ao marcar um capítulo como lido. */
     fun setWebDavAutoSync(enabled: Boolean) {
+        val sync = webDavSync ?: return
         viewModelScope.launch {
-            runCatching { webDavSync.setAutoSync(enabled) }
+            runCatching { sync.setAutoSync(enabled) }
         }
     }
 
     /** Sincronização completa agora; o resultado fica em [syncResult]. */
     fun syncNow() {
+        val sync = webDavSync
+        if (sync == null) {
+            _syncResult.value = SyncResult(
+                uploaded = false,
+                downloaded = false,
+                merged = 0,
+                error = "Sincronização indisponível neste aparelho.",
+            )
+            return
+        }
         if (_syncing.value) return
         viewModelScope.launch {
             _syncing.value = true
-            _syncResult.value = runCatching { webDavSync.syncNow(repository) }
+            _syncResult.value = runCatching { sync.syncNow(repository) }
                 .getOrElse { e ->
                     SyncResult(
                         uploaded = false,
@@ -215,13 +243,19 @@ class SettingsViewModel(
      * [DatabaseProvider] (singleton) com o contexto da aplicação.
      * O OpdsServer atual nem usa o DownloadManager (só o guarda), mas
      * o construtor exige um.
+     *
+     * 1.4.2: criação protegida (ver nota do WebDAV acima) — se o
+     * servidor não nascer, a tela abre na mesma e a secção OPDS
+     * mostra o erro em vez de fechar o app.
      */
-    private val opdsServer: OpdsServer =
-        OpdsServerHolder.server ?: OpdsServer(
-            appContext,
-            repository,
-            DownloadManager(appContext, DatabaseProvider.get(appContext).libraryDao()),
-        ).also { OpdsServerHolder.server = it }
+    private val opdsServer: OpdsServer? =
+        runCatching {
+            OpdsServerHolder.server ?: OpdsServer(
+                appContext,
+                repository,
+                DownloadManager(appContext, DatabaseProvider.get(appContext).libraryDao()),
+            ).also { OpdsServerHolder.server = it }
+        }.getOrNull()
 
     /** true quando o servidor OPDS deve ficar ligado. */
     val opdsEnabled: StateFlow<Boolean> = opdsStore.enabledFlow()
@@ -235,29 +269,9 @@ class SettingsViewModel(
     private val _opdsError = MutableStateFlow<String?>(null)
     val opdsError: StateFlow<String?> = _opdsError.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            opdsEnabled.collect { enabled ->
-                if (enabled) {
-                    // Ligar o socket fora da thread principal.
-                    val url = withContext(Dispatchers.IO) { opdsServer.start() }
-                    if (url != null) {
-                        _opdsUrl.value = url
-                        _opdsError.value = null
-                    } else {
-                        _opdsUrl.value = null
-                        _opdsError.value =
-                            "Não foi possível ligar o servidor OPDS (porta ocupada ou sem rede)."
-                    }
-                } else {
-                    withContext(Dispatchers.IO) { opdsServer.stop() }
-                    _opdsUrl.value = null
-                    _opdsError.value = null
-                }
-            }
-        }
-        refreshTranslationReady()
-    }
+    /** Aviso quando um subsistema novo não nasceu (1.4.2): null = tudo ok. */
+    private val _initWarning = MutableStateFlow<String?>(null)
+    val initWarning: StateFlow<String?> = _initWarning.asStateFlow()
 
     /** Liga ou desliga o servidor OPDS (o arranque/paragem corre no init). */
     fun setOpdsEnabled(enabled: Boolean) {
@@ -270,15 +284,18 @@ class SettingsViewModel(
     // Tradução IA (função 1 da 1.4.0): modelo JA -> PT do ML Kit.
     // ------------------------------------------------------------------
 
-    private val modelDownloader = ModelDownloader(appContext)
-    private val translator = MlKitTranslator(modelDownloader)
+    private val modelDownloader: ModelDownloader? =
+        runCatching { ModelDownloader(appContext) }.getOrNull()
+    private val translator: MlKitTranslator? =
+        modelDownloader?.let { MlKitTranslator(it) }
 
     /**
      * Progresso do download do modelo de tradução do par atual: 0f
      * enquanto baixa, 1f quando pronto. O ML Kit não expõe progresso
      * em bytes, por isso não há valores intermédios.
      */
-    val translationProgress: StateFlow<Float> = modelDownloader.translationProgress
+    val translationProgress: StateFlow<Float> =
+        modelDownloader?.translationProgress ?: MutableStateFlow(0f)
 
     /** true = modelo JA->PT pronto; false = por baixar; null = a verificar. */
     private val _translationReady = MutableStateFlow<Boolean?>(null)
@@ -293,20 +310,31 @@ class SettingsViewModel(
 
     /** Revalida se o modelo JA->PT já está baixado no aparelho. */
     fun refreshTranslationReady() {
+        val t = translator
+        if (t == null) {
+            _translationReady.value = false
+            _translationError.value = "Tradução IA indisponível neste aparelho."
+            return
+        }
         viewModelScope.launch {
             _translationReady.value =
-                runCatching { translator.isModelReady() }.getOrNull()
+                runCatching { t.isModelReady() }.getOrNull()
         }
     }
 
     /** Baixa o modelo de tradução JA->PT (via Play Services, ~30 MB). */
     fun downloadTranslationModel() {
         if (_downloadingModel.value) return
+        val downloader = modelDownloader
+        if (downloader == null) {
+            _translationError.value = "Tradução IA indisponível neste aparelho."
+            return
+        }
         viewModelScope.launch {
             _downloadingModel.value = true
             _translationError.value = null
             runCatching {
-                modelDownloader.ensureTranslateModel("ja", "pt")
+                downloader.ensureTranslateModel("ja", "pt")
             }.onSuccess {
                 _translationReady.value = true
             }.onFailure { e ->
@@ -319,5 +347,49 @@ class SettingsViewModel(
 
     fun clearTranslationError() {
         _translationError.value = null
+    }
+
+    // O init fica no FIM da classe de propósito: as propriedades dos
+    // três subsistemas (WebDAV, OPDS, ML Kit) têm de nascer antes
+    // dele — em Kotlin, inits e inicializadores correm na ordem em
+    // que aparecem, e ler `modelDownloader`/`translator` antes de
+    // nascerem devolve null e marcava a tradução como falhada sempre
+    // (foi o que a 1.4.0 fazia no primeiro refreshTranslationReady).
+    init {
+        val failed = buildList {
+            if (webDavSync == null) add("sincronização WebDAV")
+            if (opdsServer == null) add("servidor OPDS")
+            if (modelDownloader == null) add("tradução IA")
+        }
+        if (failed.isNotEmpty()) {
+            _initWarning.value =
+                "Não foi possível iniciar: ${failed.joinToString(", ")}. " +
+                    "O resto dos ajustes funciona."
+        }
+        viewModelScope.launch {
+            opdsEnabled.collect { enabled ->
+                val server = opdsServer
+                if (server == null) {
+                    _opdsUrl.value = null
+                    _opdsError.value = "Servidor OPDS indisponível neste aparelho."
+                } else if (enabled) {
+                    // Ligar o socket fora da thread principal.
+                    val url = withContext(Dispatchers.IO) { server.start() }
+                    if (url != null) {
+                        _opdsUrl.value = url
+                        _opdsError.value = null
+                    } else {
+                        _opdsUrl.value = null
+                        _opdsError.value =
+                            "Não foi possível ligar o servidor OPDS (porta ocupada ou sem rede)."
+                    }
+                } else {
+                    withContext(Dispatchers.IO) { server.stop() }
+                    _opdsUrl.value = null
+                    _opdsError.value = null
+                }
+            }
+        }
+        refreshTranslationReady()
     }
 }
