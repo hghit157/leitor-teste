@@ -1,6 +1,6 @@
 # STATUS — Otaku Life Teste 1.3.4.1
 
-## Estado atual (15/12/2026 ~12:40)
+## Estado atual (15/12/2026 ~12:55)
 
 - **PUBLICADO 15/12 ~08:05**: repo `hghit157/leitor-teste`, 24 commits,
   head `1c7cc7d`.
@@ -9,9 +9,16 @@
   Compose 1.12.0 (20, puxado pelo Coil 3) + libmpv 1.4.0 (1) exigem
   compileSdk 37 (o Compose também AGP 9.1.0). Projeto usa 35 + AGP
   8.9.2 — sem migração de toolchain.
-- **FIX PRONTO (local, NÃO publicado)** — ver secção "Build #22:
-  falha e fix" abaixo. O agente principal publica os ficheiros
-  alterados e acompanha o build. Nada mais falta do lado local.
+- **FIX DO #22 PUBLICADO 15/12 ~08:30** (5 commits, head `0512541`,
+  repo com 29 commits). **Build #27 FALHOU** (run 49540988327, 3m,
+  head `0512541`) — mas o `:app:checkDebugAarMetadata` **PASSOU**
+  (o fix do SDK funcionou) e o KSP também; a falha é só
+  `:app:compileDebugKotlin`, 18 erros nas telas (ver secção
+  "Build #27: falha e fix").
+- **FIX DO #27 PRONTO (local, NÃO publicado)** — ver secção
+  "Build #27: falha e fix" abaixo. O agente principal publica os
+  ficheiros alterados e acompanha o build. Nada mais falta do lado
+  local.
 - **Scaffold PRONTO** (feito pelo agente principal): Gradle, manifest,
   MainActivity (placeholder, depois substituído), tema (teal), recursos,
   ícone, workflow do GitHub Actions, keystore de debug fixa, README.
@@ -194,6 +201,96 @@ foram validados contra os AARs reais. O build Gradle completo
 continua impossível nesta VM; a validação real é o GitHub
 Actions após a publicação.
 
+## Build #27: falha e fix (15/12/2026 ~12:55, local — NÃO publicado)
+
+**Falha** (run 49540988327, head `0512541`, 3m): o
+`:app:checkDebugAarMetadata` passou e o KSP também — a falha é só
+`:app:compileDebugKotlin`, 18 erros, todos em ficheiros de UI que
+nunca tinham sido compilados (o check local não cobre Compose).
+Atenção: o primeiro relatório de leitura do log estava ERRADO
+(citava um `MainActivity.kt` em `src/main/java/com/hghit/leitor`
+que não existe no repo nem localmente); a lista abaixo veio de
+uma segunda leitura verbatim, confirmada na página exata do job.
+
+**Os 18 erros, por ficheiro (7 causas raiz)**:
+- `ui/nav/NavGraph.kt` (5): linhas 241–244 — `var ... by remember
+  { mutableStateOf(...) }` sem o import `setValue` (só havia
+  `getValue`); linha 265 — `16.dp` sem o import
+  `androidx.compose.ui.unit.dp`.
+- `ui/screens/AnimeScreen.kt` (1): linha 219 — `.height(200.dp)`
+  sem o import `androidx.compose.foundation.layout.height`.
+- `ui/screens/LibraryScreen.kt` (6) — **uma causa raiz**: linha
+  289 `items(history, key = { it.workKey })` dentro de uma
+  `LazyColumn` resolvia para o `items` do **grid** (o ficheiro
+  importa `androidx.compose.foundation.lazy.grid.items` para o
+  `LazyVerticalGrid` dos favoritos), caindo no overload
+  `items(count: Int, ...)` — daí `List<HistoryEntity>` vs `Int`
+  esperado e `it`/`entry` inferidos como Int, o que fez falhar
+  também `workKey`/`chapterNumber`/`chapterTitle` (linhas 297,
+  305, 310, 312). Os campos **existem** em `HistoryEntity`
+  (`workKey` é a `@PrimaryKey`, ver `db/Entities.kt:44`).
+- `ui/screens/ReaderScreen.kt` (2): linhas 326 e 352 —
+  `ZoomableAsyncImage(state = rememberZoomableState())` passa
+  `ZoomableState` onde o Telephoto-coil espera
+  `ZoomableImageState`.
+- `ui/theme/Theme.kt` (3): linha 12 — `Accent.AMBER -> Accent`
+  devolve `Accent.Companion` em vez de `Color`; linhas 29 e 52 —
+  `tertiary = Accent` com o mesmo problema. Causa: o ficheiro
+  importa o **enum** `ui.settings.Accent`, que faz sombra ao `val
+  Accent: Color` (âmbar, `0xFFF59E0B`) de `Color.kt`, no mesmo
+  package.
+- `ui/viewmodel/ViewModels.kt` (1): linha 646 —
+  `settingsStore.updateReadingLayout(...)` **não existe**; o
+  método real é `updateReaderLayout` (o DataStore guarda
+  `reader_layout` / `readerLayout`).
+
+**Ficheiros alterados** (6 + STATUS.md):
+- `ui/nav/NavGraph.kt` — + `import
+  androidx.compose.runtime.setValue` e + `import
+  androidx.compose.ui.unit.dp`.
+- `ui/screens/AnimeScreen.kt` — + `import
+  androidx.compose.foundation.layout.height`.
+- `ui/screens/LibraryScreen.kt` — a chamada da `LazyColumn`
+  passou a `androidx.compose.foundation.lazy.items(history,
+  key = { it.workKey })` (qualificada; o `items` do grid na
+  linha 187, dentro do `LazyVerticalGrid`, fica como está).
+- `ui/screens/ReaderScreen.kt` — import
+  `rememberZoomableState` → `rememberZoomableImageState` e os
+  dois call sites passam a `state =
+  rememberZoomableImageState()`. Verificado no código-fonte
+  real do Telephoto 0.19.0 (`zoomable-image-0.19.0-sources.jar`):
+  `rememberZoomableImageState(zoomableState: ZoomableState =
+  rememberZoomableState()): ZoomableImageState`, no package
+  `me.saket.telephoto.zoomable`; o `ZoomableAsyncImage` do coil
+  tem `state: ZoomableImageState =
+  rememberZoomableImageState(rememberZoomableState())`. O POM do
+  `zoomable-image-coil:0.19.0` confirma a dependência
+  `io.coil-kt:coil-compose:2.7.0` (o downgrade do fix #22).
+- `ui/theme/Theme.kt` — + `import
+  com.multifontes.leitor.teste.ui.theme.Accent as AccentColor`
+  (alias do `val Accent` âmbar de `Color.kt`, que estava tapado
+  pelo import do enum) e os 3 usos passam a `AccentColor`:
+  `Accent.AMBER -> AccentColor` e `tertiary = AccentColor`
+  (darkScheme e lightScheme). O enum continua a ser `Accent`
+  em todo o resto do ficheiro.
+- `ui/viewmodel/ViewModels.kt` — linha 646:
+  `updateReadingLayout` → `updateReaderLayout` (o método já
+  existia no `SettingsStore`; não foi preciso criar nada).
+
+**Auditoria (ficheiros alterados)**: (a) `const val` só os
+literais das rotas em `NavGraph.kt` (HOME/SEARCH/...); (b) os
+`var ... by` do `PlayerDestination` agora têm `setValue`
+importado; os `val ... by collectAsState…` são só lidos; o
+smart cast em `PlayerDestination` já era sobre `val` locais
+(`currentWork`/`currentEpisode`); (c) nenhuma função nova ou
+renomeada — sem choque de assinatura JVM. Auditoria extra por
+grep em todo o projeto: nenhum outro ficheiro tem `var ... by`
+sem `setValue`, `.dp` sem import `dp`, `.height(`/`.width(`
+sem o import correspondente, nem chamadas a
+`updateReadingLayout`. **Nota**: o compile-check local não
+cobre Compose — estes 18 erros só aparecem no GitHub Actions;
+a validação real é o próximo build após a publicação.
+
 ## Verificação (e o que NÃO foi possível verificar)
 
 - **Camada de dados + API/modelo compiladas com kotlinc 2.2.21:
@@ -211,6 +308,13 @@ Actions após a publicação.
   no `zoomable-image-coil:0.19.0`). A API do libmpv 0.5.1 foi
   validada contra o AAR real (símbolos confirmados). Antes do fix,
   o player nunca tinha sido compilado localmente.
+- **UI compilada pela primeira vez no GitHub Actions (run #27,
+  15/12 ~08:36)**: o `:app:compileDebugKotlin` encontrou 18 erros
+  nas telas (imports em falta, `items` do grid na `LazyColumn`,
+  `ZoomableState` vs `ZoomableImageState`, `Accent` enum vs cor,
+  `updateReadingLayout` inexistente) — todos corrigidos no fix do
+  build #27 (ver secção própria). O check local continua sem
+  cobrir Compose; a validação real de UI é o Actions.
 - **Build Gradle completo impossível nesta VM**: o daemon Gradle
   arranca mas o cliente Java falha (`DaemonConnectionException`);
   a sandbox intercepta TCP de processos Java e devolve
