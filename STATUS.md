@@ -15,10 +15,17 @@
   (o fix do SDK funcionou) e o KSP também; a falha é só
   `:app:compileDebugKotlin`, 18 erros nas telas (ver secção
   "Build #27: falha e fix").
-- **FIX DO #27 PRONTO (local, NÃO publicado)** — ver secção
-  "Build #27: falha e fix" abaixo. O agente principal publica os
-  ficheiros alterados e acompanha o build. Nada mais falta do lado
-  local.
+- **FIX DO #27 PUBLICADO 15/12 ~08:50** (5 commits, head `12a0bd3`,
+  repo com 34 commits). **Build #32 FALHOU** (run 49544589320, ~3m,
+  head `12a0bd3`) em `:app:compileDebugKotlin` — 10 erros, todos em
+  `LibraryScreen.kt`: a chamada qualificada
+  `androidx.compose.foundation.lazy.items(...)` NÃO resolve (função de
+  extensão chamada pelo nome completo sem passar o receiver) — daí
+  `items` não resolvido e o lambda a perder o contexto @Composable.
+  **FIX DO #32 (local, NÃO publicado)**: `import
+  androidx.compose.foundation.lazy.items as listItems` + chamada
+  `listItems(history, key = { it.workKey })`. O `items` do grid (linha
+  187) fica como está. O agente principal publica e acompanha o build.
 - **Scaffold PRONTO** (feito pelo agente principal): Gradle, manifest,
   MainActivity (placeholder, depois substituído), tema (teal), recursos,
   ícone, workflow do GitHub Actions, keystore de debug fixa, README.
