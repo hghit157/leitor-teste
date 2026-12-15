@@ -1,4 +1,4 @@
-# Otaku Life Teste — 1.3.4.3
+# Otaku Life Teste — 1.4.0
 
 Segundo app leitor de mangá/manhwa/anime, **separado do Otaku Life** (pacote
 `com.multifontes.leitor.teste`, instala ao lado sem apagar o outro),

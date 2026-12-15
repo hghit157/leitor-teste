@@ -1,4 +1,211 @@
-# STATUS — Otaku Life Teste 1.3.4.3
+# STATUS — Otaku Life Teste 1.4.0
+
+## 1.4.0 — as 10 ideias no app teste (15/12/2026, local — NÃO publicado)
+
+Versão **1.4.0 / versionCode 4**. Integração final feita pelo agente
+de integração (bump, dependências, manifest, MainActivity, o último
+fio do atalho no leitor, esta secção, compile-check e auditoria).
+**Nada publicado no GitHub** — só código local; a publicação e o
+build no GitHub Actions ficam para o agente principal. O Compose só é
+validado pelo Actions — ver "Verificação (e o que NÃO foi possível
+verificar)" no fim desta secção.
+
+**Dependências novas (9)**, todas com `minCompileSdk=1` no AAR real,
+verificadas na onda 1, todas cabem no compileSdk 35:
+`androidx.palette:palette:1.0.0`, `com.google.mlkit:text-recognition:16.0.1`,
+`com.google.mlkit:text-recognition-japanese:16.0.1`,
+`com.google.mlkit:text-recognition-korean:16.0.1`,
+`com.google.mlkit:text-recognition-chinese:16.0.1`,
+`com.google.mlkit:translate:17.0.3`,
+`com.microsoft.onnxruntime:onnxruntime-android:1.32.0`,
+`org.opencv:opencv:4.12.0`, `org.nanohttpd:nanohttpd:2.3.1`
+(atenção: a 2.3.2 **não existe** no Maven Central).
+**O APK vai ficar bem acima de 150 MB** (OpenCV + ONNX + ML Kit) —
+decisão do usuário ("pode tacar"; peso não é problema no app teste).
+
+### 1. Tradução de mangá com IA no aparelho
+- **Implementado:** ML Kit OCR (latim + japonês + coreano + chinês) e
+  ML Kit Translate no aparelho; "Traduzir página" no menu ⋮ do
+  leitor traduz a página atual (ja -> pt) e desenha cada caixa
+  traduzida como overlay tocável (tocar mostra o original); sem
+  inpainting. `data/translation/` (Translator, ModelDownloader,
+  BalloonDetector, TranslationModels, TaskAwait).
+- **Pendente:** o ficheiro do modelo detetor de balões — sem URL+SHA
+  verificados, por isso o `BalloonDetector` não tem modelo para
+  carregar; a tradução exige Play Services; os modelos de tradução
+  só chegam via Play Services (não dá para embutir no APK).
+
+### 2. Upscaling com IA no leitor
+- **Implementado:** OpenCV Lanczos4 + denoise no leitor (toggle
+  "Melhorar imagem", desligado por omissão), com fallback sem
+  dependência quando o OpenCV não carrega. `data/upscale/Upscaler.kt`.
+- **Pendente:** Real-CUGAN/ncnn — sem AAR oficial; exigiria NDK/JNI
+  próprio, fora desta versão.
+
+### 3. AniSkip + botão +85s + gestos mpv
+- **Implementado:** botão "+85 s" (pular abertura), duplo toque ±10 s,
+  gestos de volume/brilho/busca no player, chips AniSkip na tela do
+  player. `data/aniskip/AniSkipApi.kt` + `ui/player/PlayerScreen.kt`.
+- **Pendente:** o AniSkip efetivo precisa do MAL id das obras, que
+  não é guardado em lado nenhum; o brilho não é restaurado ao sair
+  do player.
+
+### 4. Sync entre aparelhos (WebDAV)
+- **Implementado:** configuração do servidor, sync (favoritos,
+  progresso, histórico, ajustes) e auto-sync. `data/sync/`
+  (WebDavClient, WebDavConfig, WebDavStore, WebDavSync, SyncPayload)
+  + secção nas Ajustes (`ui/viewmodel/SettingsViewModel.kt`).
+- **Pendente:** bookmarks sem tabela local no Room v1 (não há onde
+  os guardar); sem tombstones (remoções não propagam); senha em
+  texto no DataStore; SyncYomi ficou fora.
+
+### 5. Deteção automática de webtoon
+- **Implementado:** detetor pela proporção da primeira página + modo
+  por obra (Vertical / Paginado / Webtoon / Automático), com troca
+  manual no menu do leitor. `data/webtoon/` (WebtoonDetector,
+  ReaderMode, ReaderModeStore).
+- **Nada pendente nesta função.**
+
+### 6. Estatísticas + Recents + atalhos na home
+- **Implementado:** tela de Estatísticas, tela de Recentes e atalho
+  dinâmico "Continuar lendo" (abre o app direto no capítulo; o
+  último fio — passar o `applicationContext` ao `ReaderViewModel`
+  na `ReaderScreen` — foi ligado na integração final). `data/stats/`
+  (StatsRepository, RecentsRepository), `data/shortcuts/`
+  (ReadingShortcuts), `ui/screens/StatsScreen.kt`,
+  `ui/screens/RecentsScreen.kt`, extras do atalho lidos na
+  `MainActivity`.
+- **Limites conhecidos (não são bugs):** os números são aproximados
+  (1 registo de histórico por obra; tempo estimado = capítulos ×
+  4 min); "capítulos novos" são os últimos lançamentos das fontes
+  (o `Work` não tem data).
+
+### 7. Categorias dinâmicas + mesclar duplicadas + migração em lote
+- **Implementado:** tudo — categorias dinâmicas, mesclar obras
+  duplicadas e migração em lote (plano + aplicação). `data/library/`
+  (DynamicCategories, MergeManager, MigrationManager) +
+  `ui/screens/LibraryToolsScreen.kt`.
+- **Nota:** `MigrationManager.applyMigration` ainda tem o caminho
+  `toggleFavorite` para `removeSource` — morto quando chamado pela
+  UI, que usa `removeFavorite` (verificado: `removeFavorite` existe
+  no `LibraryRepository` e é o método usado pela migração).
+
+### 8. Feed de lançamentos + recomendações + buscas salvas
+- **Implementado:** feed em blocos por fonte, recomendações por
+  género e buscas salvas. `data/feed/` (FeedRepository,
+  Recommendations, SavedSearches) + `ui/screens/FeedScreen.kt`.
+- **Limite conhecido:** o feed é em blocos por fonte, sem data no
+  `Work` para ordenar globalmente por recência.
+
+### 9. Servidor próprio / OPDS
+- **Implementado:** servidor OPDS com NanoHTTPD 2.3.1 (catálogo dos
+  favoritos + download dos capítulos), com o IP preferido via
+  WifiManager (permissão `ACCESS_WIFI_STATE` adicionada ao
+  manifest; sem ela cai para o fallback por NetworkInterface).
+  `data/opds/` (OpdsServer, OpdsFeed, OpdsStore).
+- **Limite conhecido:** sem autenticação — rede local apenas.
+
+### 10. Leitor de novels + tema automático pela capa
+- **Implementado:** texto do Manhastro na resposta de `/paginas/`
+  (`chapter.text`, extraído em `ManhastroApi.extractChapterText`);
+  leitor de texto com escolha de fonte, modo sépia e modo noturno;
+  Palette na tela de Detalhes e no leitor (a barra superior usa a
+  cor de destaque extraída da capa). `ui/theme/CoverPalette.kt`.
+- **Nada pendente nesta função.**
+
+### Ficheiros da 1.4.0 (ondas 1 e 2 + integração final)
+- **Onda 1 (backend, 8 agentes):** `data/aniskip/AniSkipApi.kt`,
+  `data/feed/FeedRepository.kt`, `data/feed/Recommendations.kt`,
+  `data/feed/SavedSearches.kt`, `data/library/DynamicCategories.kt`,
+  `data/library/MergeManager.kt`, `data/library/MigrationManager.kt`,
+  `data/opds/OpdsFeed.kt`, `data/opds/OpdsServer.kt`,
+  `data/opds/OpdsStore.kt`, `data/shortcuts/ReadingShortcuts.kt`,
+  `data/stats/RecentsRepository.kt`, `data/stats/StatsRepository.kt`,
+  `data/sync/SyncPayload.kt`, `data/sync/WebDavClient.kt`,
+  `data/sync/WebDavConfig.kt`, `data/sync/WebDavStore.kt`,
+  `data/sync/WebDavSync.kt`, `data/translation/BalloonDetector.kt`,
+  `data/translation/ModelDownloader.kt`, `data/translation/TaskAwait.kt`,
+  `data/translation/TranslationModels.kt`, `data/translation/Translator.kt`,
+  `data/upscale/Upscaler.kt`, `data/webtoon/ReaderMode.kt`,
+  `data/webtoon/ReaderModeStore.kt`, `data/webtoon/WebtoonDetector.kt`,
+  `model/Models.kt`, `data/api/Sources.kt`, `data/api/ManhastroApi.kt`,
+  `ui/theme/CoverPalette.kt`, `data/repo/LibraryRepository.kt`.
+- **Onda 2 (UI, 4 agentes):** `ui/viewmodel/SettingsViewModel.kt`
+  (a classe antiga `SettingsViewModel` em `ui/viewmodel/ViewModels.kt`
+  foi apagada — confirmado por grep: só existe uma
+  `class SettingsViewModel`, neste ficheiro),
+  `ui/screens/SettingsScreen.kt`, `ui/player/PlayerScreen.kt`,
+  `ui/screens/ReaderScreen.kt`, `ui/nav/NavGraph.kt`,
+  `ui/screens/LibraryScreen.kt`, `ui/screens/SearchScreen.kt`,
+  `ui/screens/DetailsScreen.kt`, `ui/screens/FeedScreen.kt`,
+  `ui/screens/StatsScreen.kt`, `ui/screens/LibraryToolsScreen.kt`,
+  `ui/screens/RecentsScreen.kt`, `ui/viewmodel/ViewModels.kt`.
+- **Integração final (este agente):** `app/build.gradle.kts` (1.4.0/vc4
+  + 9 dependências), `app/src/main/AndroidManifest.xml`
+  (`ACCESS_WIFI_STATE`), `MainActivity.kt` (comentário 1.4.0 +
+  extras do atalho "Continuar lendo"), `ui/screens/ReaderScreen.kt`
+  (só 1 linha: `ReaderViewModel(..., LocalContext.current.applicationContext)`
+  — o `val context` local da tela só existe na linha 289, depois da
+  factory, por isso usa-se `LocalContext.current` direto),
+  `README.md` (título 1.4.0), `STATUS.md` (esta secção).
+- **Nenhum ficheiro fora destas listas foi alterado** (confirmado
+  pela lista de ficheiros por data de modificação).
+
+### Verificação (e o que NÃO foi possível verificar)
+- **Compile-check local (kotlinc 2.2.21 + JDK 17, jars reais + stubs):
+  EXIT=0, 0 erros, 0 warnings** (log em
+  `~/workspace/.compile-check/out-140.log`). Compilados TODOS os 49
+  ficheiros não-Compose do projeto (`data/`, `db/`, `model/`,
+  `ui/settings/`, `ui/viewmodel/`) + stubs, contra o `android.jar`
+  35 real (baixado do Google — o `android-stub.jar` parcial foi
+  substituído, o que eliminou os artefactos antigos), os jars reais
+  das 9 dependências novas e transitivas (ML Kit, ONNX, OpenCV,
+  NanoHTTPD, Palette, Play Services, lifecycle-viewmodel-android
+  2.9.4) e o plugin de serialization. **Erros reais: 0 — nada
+  corrigido no código.** Artefactos do harness na 1ª passagem (48
+  erros): 42 em `ReadingShortcuts.kt` (stub sem `ShortcutManager`/
+  `ShortcutInfo` e sem o overload `getSystemService(Class)`, mais a
+  `MainActivity` fora do conjunto por ser Compose), 4 em
+  `Translator.kt` (faltavam `vision-interfaces` 16.3.0 e um stub de
+  `LifecycleObserver`), 2 em `SettingsStore.kt` (os conhecidos
+  `setLocale`/`createConfigurationContext` do stub parcial). Todos
+  resolvidos no harness (android.jar 35 + jars transitivos + 2 stubs
+  mínimos em `~/workspace/.compile-check/stubs-140/`), sem tocar no
+  código do projeto. Nota: o `kotlinc` 2.2.21 foi baixado do GitHub
+  para o check ser exato; o `kotlinc` do harness é o 2.4.21.
+- **Auditoria dos 3 padrões (todos os ficheiros das ondas 1 e 2):**
+  (a) `const val` só com inicializador literal (ex.: `USER_AGENT`
+  é concatenação de literais; resto literais simples); (b) nunca
+  smart cast em propriedade delegada — todos os `when (state)` das
+  telas capturam primeiro um `val` local (`when (val currentState
+  = state)`), os `by preferencesDataStore` / `by lazy` nunca sofrem
+  `is`; (c) nenhuma sobrecarga com a mesma assinatura JVM após
+  type erasure — os nomes repetidos são interfaces diferentes
+  (`MangaSource` vs `AnimeSource`), interface + `override`, classes
+  diferentes, ou overloads com parâmetro de tipo distinto
+  (`updateContinueShortcut(..., Float)` vs `(..., String)`).
+  **Nenhum problema encontrado; nada corrigido.**
+- **Compose só no GitHub Actions:** imports e assinaturas revistos à
+  mão nas telas alteradas — tudo bate: NavGraph chama as 4 telas
+  novas com os parâmetros exatos das assinaturas (`FeedScreen`,
+  `StatsScreen`, `RecentsScreen`, `LibraryToolsScreen`);
+  `SettingsViewModel(context, repository, settingsStore)` bate com a
+  instanciação na SettingsScreen; `LibraryToolsViewModel(repository,
+  MergeManager(context))` bate; `MlKitTranslator(ModelDownloader)`,
+  `WebtoonDetector.decideMode(String?, Int, Int)`,
+  `Upscaler.upscale(Bitmap, 2f)`, `AniSkipApi.skipTimes(null,
+  episode.number)`, `Palette.from(bitmap).generate()` e
+  `rememberCoverAccent`/`accentOnColor` batem com as definições.
+  Riscos que o check local não cobre (só o Actions valida): (1) a
+  MainActivity nova (navegação do atalho em `LaunchedEffect(Unit)`
+  após o NavHost — se o `navigate` correr antes do grafo estar
+  pronto, falha silenciosa; o `LaunchedEffect` corre após a 1ª
+  composição, por isso deve estar pronto); (2) `collectAsStateWithLifecycle`
+  / `viewModel(factory)` nas telas novas — imports conferidos, mas a
+  resolução real é do Gradle; (3) o `PlayerScreen` novo (gestos,
+  chips AniSkip, +85 s) é o ficheiro Compose maior e o menos
+  revisto linha a linha; (4) Room KSP (`@Query` das novas tabelas/
+  métodos) só corre no Actions.
 
 ## Estado atual (15/12/2026 ~12:50)
 
