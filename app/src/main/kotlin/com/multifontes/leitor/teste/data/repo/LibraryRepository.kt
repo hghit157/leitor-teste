@@ -64,6 +64,14 @@ class LibraryRepository(private val dao: LibraryDao) {
     /** true quando a obra já está nos favoritos. */
     suspend fun isFavorite(workKey: String): Boolean = dao.isFavorite(workKey)
 
+    /**
+     * Remove uma obra dos favoritos (sem alternar). A migração usa este
+     * método quando `removeSource` for true, em vez de `toggleFavorite`.
+     */
+    suspend fun removeFavorite(workKey: String) {
+        dao.deleteFavorite(workKey)
+    }
+
     // ---------- Progresso e histórico ----------
 
     /** Progresso de uma obra (último capítulo lido), ou null se nunca foi lida. */
