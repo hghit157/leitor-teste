@@ -29,18 +29,19 @@
   `Referer`. O `User-Agent` não é suspeito: os dois apps usam o mesmo
   Coil 2.7.0 com o mesmo loader por omissão, e as capas carregam nos
   dois.
-- **FIX 1.3.4.3 PRONTO (local, NÃO publicado)** — versionCode 3,
-  versionName 1.3.4.3. `ReaderScreen.kt`: páginas carregam exatamente
-  como no Otaku Life (`AsyncImage(model = pageUrl)`, sem `Referer`,
-  sem pedido personalizado); `refererFor()` removido; erro por página
-  mostra o host da URL para diagnóstico; retry usa `key()` para
-  recarregar de verdade. `SettingsScreen.kt` mostra "Versão 1.3.4.3".
-  Ficheiros: `ReaderScreen.kt`, `SettingsScreen.kt`,
-  `app/build.gradle.kts`, `README.md`, `STATUS.md`. Falta: publicar
-  (navegador, 1 commit por pasta), acompanhar o build e entregar a
-  APK. Teste pedido: os mesmos capítulos (Cap. 0 de "Salvar o Mundo
-  é uma Habilidade" + Cap. 1 de "O Vilão Predestinado"); se falhar de
-  novo, o erro mostra o host — anotar o que aparece.
+- **FIX 1.3.4.3 PUBLICADO 15/12 ~12:46** (4 commits, head `7e31a86`,
+  repo com 48 commits). **Build #46 PASSOU** (run 49593996889, head
+  `7e31a86`). **APK 1.3.4.3 ENTREGUE 15/12 ~12:54**:
+  `~/workspace/leitor-teste-1.3.4.3.apk`, 123.896.680 bytes
+  (~124 MB), md5 `a415bd9b399af35e78d6dc585b7baa8d`, pacote
+  `com.multifontes.leitor.teste`, versionCode 3, app "Otaku Life
+  Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+  minSdk 26 / targetSdk 35. Instala por cima da 1.3.4.2 (mesma
+  assinatura). Teste pedido: primeiro o Cap. 0 de "Salvar o Mundo é
+  uma Habilidade" (MangaFlix — a URL carrega no navegador, deve
+  funcionar agora) e depois o Cap. 1 de "O Vilão Predestinado"
+  (Manhastro — a URL dá 404, deve mostrar o erro com o host);
+  confirmar a versão em Ajustes > Sobre = 1.3.4.3.
 
 ## Estado atual (15/12/2026 ~10:15)
 
