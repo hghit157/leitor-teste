@@ -17,20 +17,24 @@
 // mesma, por isso o vídeo não pisca nem recria a view.
 package com.multifontes.leitor.teste.ui.player
 
+import android.app.Activity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -54,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,11 +71,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.multifontes.leitor.teste.data.aniskip.AniSkipApi
+import com.multifontes.leitor.teste.data.aniskip.SkipTimes
 import com.multifontes.leitor.teste.data.api.AnimeFireStream
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.model.Episode
@@ -79,6 +89,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 @Composable
 fun PlayerScreen(
@@ -136,6 +147,31 @@ fun PlayerScreen(
     var surface by remember { mutableStateOf<Surface?>(null) }
     // Contador de resoluções: só a mais recente pode aplicar o resultado.
     var resolveSeq by remember { mutableStateOf(0) }
+    // Volume atual (0..1): gesto vertical do lado direito e botão de mudo.
+    var volumeLevel by remember { mutableStateOf(1f) }
+    // Brilho aplicado à janela (null = o do sistema). Gesto vertical
+    // do lado esquerdo. Mantém-se na sessão do player.
+    var brightnessLevel by remember { mutableStateOf<Float?>(null) }
+    // Texto do indicador de gesto ("+10 s", "Volume 70%", "Brilho 60%",
+    // "12:34"). Some sozinho ao fim de ~1,2 s.
+    var gestureText by remember { mutableStateOf<String?>(null) }
+    // Tempos AniSkip do episódio (null = sem MAL id / sem tempos
+    // marcados). Sem id guardado nas obras, na prática é sempre null.
+    var skipTimes by remember { mutableStateOf<SkipTimes?>(null) }
+    // Tamanho da área do vídeo (decide o lado do gesto e o duplo toque).
+    var videoSize by remember { mutableStateOf(IntSize.Zero) }
+    // Estado do arrasto de gesto: o modo decide-se no primeiro
+    // movimento (vertical = volume/brilho, horizontal = busca).
+    var dragMode by remember { mutableStateOf(GestureDragMode.NONE) }
+    var dragStartX by remember { mutableStateOf(0f) }
+    var dragStartPositionMs by remember { mutableStateOf(0L) }
+    var dragStartVolume by remember { mutableStateOf(1f) }
+    var dragStartBrightness by remember { mutableStateOf(0.5f) }
+    var dragDx by remember { mutableStateOf(0f) }
+    var dragDy by remember { mutableStateOf(0f) }
+
+    // Activity para o gesto de brilho (window.attributes.screenBrightness).
+    val activity = context as? Activity
 
     // ---------- Motor (libmpv primário, Media3 de reserva) ----------
     // Criado uma vez; recriado só quando o mpv falha (mpvFailed). Se o
@@ -228,6 +264,25 @@ fun PlayerScreen(
             delay(4000)
             controlsVisible = false
         }
+    }
+
+    // Indicador de gesto some sozinho ~1,2 s depois do último gesto.
+    LaunchedEffect(gestureText) {
+        val text = gestureText
+        if (text == null) return@LaunchedEffect
+        delay(1200)
+        gestureText = null
+    }
+
+    // AniSkip: tempos de abertura/encerramento do episódio. Sem MAL id
+    // guardado nas obras o malId é null e a chamada devolve null sem
+    // rede — o caminho principal continua o botão manual +85 s. Quando
+    // houver id no futuro, os chips aparecem sozinhos (ver abaixo).
+    LaunchedEffect(episode.id) {
+        skipTimes = null
+        skipTimes = runCatching {
+            AniSkipApi.skipTimes(null, episode.number)
+        }.getOrNull()
     }
 
     // Repõe os controlos e guarda o progresso quando o episódio muda.
@@ -395,6 +450,14 @@ fun PlayerScreen(
         positionMs >= (introStart * 1000).toLong() &&
         positionMs < (introEnd * 1000).toLong()
 
+    // AniSkip: abertura/encerramento enquanto a posição estiver dentro
+    // do intervalo marcado (só existe com MAL id — hoje sempre null).
+    val positionSec = positionMs / 1000.0
+    val openingRange = skipTimes?.opening
+    val endingRange = skipTimes?.ending
+    val inOpening = openingRange != null && positionSec in openingRange
+    val inEnding = endingRange != null && positionSec in endingRange
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -475,11 +538,126 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Toque no vídeo mostra/esconde os controlos.
+            // Gestos no vídeo (padrão Aniyomi):
+            // - toque simples mostra/esconde os controlos;
+            // - duplo toque à direita +10 s, à esquerda -10 s (o centro
+            //   não faz nada — é onde está o botão de play/pausa);
+            // - arrasto vertical: direita = volume, esquerda = brilho;
+            // - arrasto horizontal = busca. Os botões e a seek bar por
+            //   cima continuam a funcionar: o gesto só dispara fora deles
+            //   (o filho consome o toque/arrasto na sua área).
+            // Os callbacks usam engineRef e leituras de estado no momento
+            // do gesto, por isso o motor trocado (mpv -> Media3) e a
+            // posição atual estão sempre certos.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable { controlsVisible = !controlsVisible },
+                    .onSizeChanged { videoSize = it }
+                    .pointerInput(engineRef) {
+                        detectTapGestures(
+                            onTap = { controlsVisible = !controlsVisible },
+                            onDoubleTap = { offset ->
+                                val activeEngine = engineRef.value
+                                    ?: return@detectTapGestures
+                                val width = videoSize.width.toFloat()
+                                if (width <= 0f) return@detectTapGestures
+                                val end = durationMs.takeIf { it > 0L }
+                                    ?: Long.MAX_VALUE
+                                val deltaMs = when {
+                                    offset.x < width * 0.4f -> -10_000L
+                                    offset.x > width * 0.6f -> 10_000L
+                                    else -> return@detectTapGestures
+                                }
+                                val target = (positionMs + deltaMs)
+                                    .coerceIn(0L, end)
+                                activeEngine.seekTo(target / 1000.0)
+                                controlsVisible = true
+                                gestureText = if (deltaMs > 0L) "+10 s" else "-10 s"
+                            },
+                        )
+                    }
+                    .pointerInput(engineRef) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                dragMode = GestureDragMode.NONE
+                                dragDx = 0f
+                                dragDy = 0f
+                                dragStartX = offset.x
+                                dragStartPositionMs = positionMs
+                                dragStartVolume = volumeLevel
+                                val currentBrightness = activity?.window
+                                    ?.attributes?.screenBrightness ?: -1f
+                                dragStartBrightness =
+                                    if (currentBrightness < 0f) 0.5f
+                                    else currentBrightness
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragDx += dragAmount.x
+                                dragDy += dragAmount.y
+                                if (dragMode == GestureDragMode.NONE) {
+                                    // Decide o modo no primeiro movimento
+                                    // além do limiar (24 px).
+                                    if (abs(dragDx) < 24f && abs(dragDy) < 24f) {
+                                        return@detectDragGestures
+                                    }
+                                    dragMode = if (abs(dragDy) > abs(dragDx)) {
+                                        if (dragStartX < videoSize.width / 2f) {
+                                            GestureDragMode.BRIGHTNESS
+                                        } else {
+                                            GestureDragMode.VOLUME
+                                        }
+                                    } else {
+                                        GestureDragMode.SEEK
+                                    }
+                                    controlsVisible = true
+                                }
+                                when (dragMode) {
+                                    GestureDragMode.VOLUME -> {
+                                        val height = videoSize.height.toFloat()
+                                            .coerceAtLeast(1f)
+                                        val newVolume = (dragStartVolume - dragDy / height)
+                                            .coerceIn(0f, 1f)
+                                        volumeLevel = newVolume
+                                        muted = newVolume == 0f
+                                        engineRef.value?.setVolume(newVolume)
+                                        gestureText =
+                                            "Volume ${(newVolume * 100).toInt()}%"
+                                    }
+                                    GestureDragMode.BRIGHTNESS -> {
+                                        val height = videoSize.height.toFloat()
+                                            .coerceAtLeast(1f)
+                                        val newBrightness =
+                                            (dragStartBrightness - dragDy / height)
+                                                .coerceIn(0.01f, 1f)
+                                        brightnessLevel = newBrightness
+                                        val windowActivity = activity
+                                        if (windowActivity != null) {
+                                            val attrs = windowActivity.window.attributes
+                                            attrs.screenBrightness = newBrightness
+                                            windowActivity.window.attributes = attrs
+                                        }
+                                        gestureText =
+                                            "Brilho ${(newBrightness * 100).toInt()}%"
+                                    }
+                                    GestureDragMode.SEEK -> {
+                                        val width = videoSize.width.toFloat()
+                                            .coerceAtLeast(1f)
+                                        val dur = durationMs
+                                        if (dur <= 0L) return@detectDragGestures
+                                        val target = (dragStartPositionMs +
+                                            (dragDx / width * dur).toLong())
+                                            .coerceIn(0L, dur)
+                                        engineRef.value?.seekTo(target / 1000.0)
+                                        gestureText = formatTime(target)
+                                    }
+                                    GestureDragMode.NONE -> Unit
+                                }
+                            },
+                            onDragEnd = { dragMode = GestureDragMode.NONE },
+                            onDragCancel = { dragMode = GestureDragMode.NONE },
+                        )
+                    },
             ) {
                 // A carregar: spinner ao centro (depois de resolver, antes
                 // de READY). Durante a resolução, o overlay próprio cobre.
@@ -510,6 +688,28 @@ fun PlayerScreen(
                     }
                 }
 
+                // Indicador do gesto (duplo toque / volume / brilho /
+                // busca): some sozinho ao fim de ~1,2 s.
+                val indicatorText = gestureText
+                if (indicatorText != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 16.dp)
+                            .background(
+                                Color.Black.copy(alpha = 0.7f),
+                                RoundedCornerShape(8.dp),
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = indicatorText,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+
                 // "Pular abertura": só dentro da abertura, quando a API
                 // devolve os tempos. Fica visível mesmo com os controlos
                 // escondidos — é o motivo de existir.
@@ -529,6 +729,50 @@ fun PlayerScreen(
                         )
                         Text(
                             text = "Pular abertura",
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+
+                // Chips AniSkip: só dentro do intervalo marcado (hoje
+                // nunca — sem MAL id). À esquerda para não tapar o botão
+                // de "Pular abertura" da API do AnimeFire. Ao tocar,
+                // salta para o fim do intervalo.
+                if (inOpening && openingRange != null && visibleError == null) {
+                    Button(
+                        onClick = {
+                            engine?.seekTo(openingRange.endInclusive)
+                            controlsVisible = true
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 76.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = null,
+                        )
+                        Text(
+                            text = "Pular abertura",
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                } else if (inEnding && endingRange != null && visibleError == null) {
+                    Button(
+                        onClick = {
+                            engine?.seekTo(endingRange.endInclusive)
+                            controlsVisible = true
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 76.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = null,
+                        )
+                        Text(
+                            text = "Pular encerramento",
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
@@ -570,11 +814,26 @@ fun PlayerScreen(
                                 tint = Color.White,
                             )
                         }
+                        // Pular abertura manual (+85 s): sempre visível,
+                        // porque o AniSkip não tem MAL id para consultar
+                        // (padrão do Aniyomi).
+                        TextButton(
+                            onClick = { seekBy(85_000L) },
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = "+85 s",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 val nextMuted = !muted
                                 muted = nextMuted
-                                engine?.setVolume(if (nextMuted) 0f else 1f)
+                                volumeLevel = if (nextMuted) 0f else 1f
+                                engine?.setVolume(volumeLevel)
                             },
                         ) {
                             Icon(
@@ -816,3 +1075,10 @@ private fun formatTime(ms: Long): String {
         "%d:%02d".format(minutes, seconds)
     }
 }
+
+/**
+ * Modo do arrasto de gesto no player. Decide-se no primeiro movimento
+ * além do limiar (24 px): vertical = volume (direita) ou brilho
+ * (esquerda), horizontal = busca.
+ */
+private enum class GestureDragMode { NONE, VOLUME, BRIGHTNESS, SEEK }
