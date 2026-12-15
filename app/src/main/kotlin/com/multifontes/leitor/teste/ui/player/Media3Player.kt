@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -73,7 +74,7 @@ class Media3Player(context: Context, scope: CoroutineScope) : PlayerEngine {
             _error.value = "Media3: ${describePlaybackError(error)}"
         }
 
-        override fun onTracksChanged(tracks: Player.Tracks) {
+        override fun onTracksChanged(tracks: Tracks) {
             _tracks.value = currentTracks()
         }
     }
@@ -112,14 +113,19 @@ class Media3Player(context: Context, scope: CoroutineScope) : PlayerEngine {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(ApiClient.USER_AGENT)
             .setDefaultRequestProperties(headers)
-        player.setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
         // HLS forçado: as URLs assinadas do AnimeFire muitas vezes não
         // têm extensão .m3u8 (mesma regra do Otaku Life 1.3.6).
         val mediaItem = MediaItem.Builder()
             .setUri(url)
             .setMimeType(MimeTypes.APPLICATION_M3U8)
             .build()
-        player.setMediaItem(mediaItem)
+        // setMediaSourceFactory só existe no ExoPlayer.Builder — não na
+        // interface ExoPlayer (Media3 1.6.1). A factory é por play (o
+        // Referer muda por fonte), por isso cria-se o MediaSource com ela
+        // e entrega-se ao player com setMediaSource (este existe na
+        // interface). O MediaItem fica dentro do MediaSource.
+        val mediaSource = DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
+        player.setMediaSource(mediaSource)
         if (startPositionMs > 0L) player.seekTo(startPositionMs)
         player.prepare()
         player.playWhenReady = true
