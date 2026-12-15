@@ -52,6 +52,17 @@ data class Chapter(
     val dateMillis: Long,
 )
 
+/**
+ * Capítulo de novel (só texto, sem imagens). O texto vem de
+ * `ManhastroApi.textContent()`; o `Chapter` continua igual para todos os
+ * capítulos — o leitor de texto recebe este par em vez de uma lista de
+ * URLs de páginas.
+ */
+data class TextChapter(
+    val chapter: Chapter,
+    val content: String,
+)
+
 /** Episódio de anime. A página do episódio (pageUrl) é o que o player abre no WebView. */
 data class Episode(
     val id: String,
