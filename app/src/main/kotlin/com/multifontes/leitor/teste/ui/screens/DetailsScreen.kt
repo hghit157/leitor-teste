@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +49,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
+import com.multifontes.leitor.teste.data.shortcuts.updateContinueShortcut
+import com.multifontes.leitor.teste.ui.theme.accentOnColor
+import com.multifontes.leitor.teste.ui.theme.rememberCoverAccent
 import com.multifontes.leitor.teste.model.Chapter
 import com.multifontes.leitor.teste.model.Episode
 import com.multifontes.leitor.teste.ui.components.EmptyState
@@ -100,44 +104,52 @@ fun DetailsScreen(
             modifier = modifier.padding(16.dp),
         )
         is DetailsState.Blocked -> BlockedContent(modifier = modifier, onBack = onBack)
-        is DetailsState.Manga -> DetailsContent(
-            title = currentState.work.title,
-            coverUrl = currentState.work.coverUrl,
-            genres = currentState.work.genres,
-            description = currentState.work.description,
-            status = currentState.work.status,
-            totalLabel = "${currentState.chapters.size} capítulos",
-            isFavorite = isFavorite,
-            notifyEnabled = notifyEnabled,
-            continueLabel = "Continuar lendo",
-            onToggleFavorite = { viewModel.toggleFavorite() },
-            onToggleNotify = { viewModel.toggleNotify() },
-            onShare = {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, currentState.work.detailUrl)
-                }
-                context.startActivity(Intent.createChooser(sendIntent, "Compartilhar"))
-            },
-            onContinue = {
-                val next = viewModel.nextUnreadChapter()
-                if (next != null) onChapterClick(workKey, next)
-            },
-            onBack = onBack,
-            modifier = modifier,
-            listContent = {
-                if (currentState.chapters.isEmpty()) {
-                    item { EmptyState(message = "Nenhum capítulo encontrado.") }
-                } else {
-                    items(currentState.chapters, key = { it.id }) { chapter ->
-                        ChapterRow(
-                            chapter = chapter,
-                            onClick = { onChapterClick(workKey, chapter) },
-                        )
+        is DetailsState.Manga -> {
+            // Tocar num capítulo (ou "Continuar") actualiza o atalho
+            // "Continuar lendo" com o id do capítulo, antes de abrir o leitor.
+            val openChapter: (Chapter) -> Unit = { chapter ->
+                updateContinueShortcut(context, workKey, currentState.work.title, chapter.id)
+                onChapterClick(workKey, chapter)
+            }
+            DetailsContent(
+                title = currentState.work.title,
+                coverUrl = currentState.work.coverUrl,
+                genres = currentState.work.genres,
+                description = currentState.work.description,
+                status = currentState.work.status,
+                totalLabel = "${currentState.chapters.size} capítulos",
+                isFavorite = isFavorite,
+                notifyEnabled = notifyEnabled,
+                continueLabel = "Continuar lendo",
+                onToggleFavorite = { viewModel.toggleFavorite() },
+                onToggleNotify = { viewModel.toggleNotify() },
+                onShare = {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, currentState.work.detailUrl)
                     }
-                }
-            },
-        )
+                    context.startActivity(Intent.createChooser(sendIntent, "Compartilhar"))
+                },
+                onContinue = {
+                    val next = viewModel.nextUnreadChapter()
+                    if (next != null) openChapter(next)
+                },
+                onBack = onBack,
+                modifier = modifier,
+                listContent = {
+                    if (currentState.chapters.isEmpty()) {
+                        item { EmptyState(message = "Nenhum capítulo encontrado.") }
+                    } else {
+                        items(currentState.chapters, key = { it.id }) { chapter ->
+                            ChapterRow(
+                                chapter = chapter,
+                                onClick = { openChapter(chapter) },
+                            )
+                        }
+                    }
+                },
+            )
+        }
         is DetailsState.Anime -> DetailsContent(
             title = currentState.work.title,
             coverUrl = currentState.work.coverUrl,
@@ -230,6 +242,10 @@ private fun DetailsContent(
     modifier: Modifier = Modifier,
     listContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
+    // Cor de destaque extraída da capa (cai para o primary do tema
+    // enquanto carrega ou quando não há capa).
+    val accent = rememberCoverAccent(coverUrl, MaterialTheme.colorScheme.primary)
+    val onAccent = accentOnColor(accent)
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
@@ -265,7 +281,7 @@ private fun DetailsContent(
                     Icon(
                         imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = if (isFavorite) "Remover dos favoritos" else "Favoritar",
-                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                        tint = if (isFavorite) accent else Color.White,
                     )
                 }
             }
@@ -313,6 +329,10 @@ private fun DetailsContent(
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onContinue,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = onAccent,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(text = continueLabel)

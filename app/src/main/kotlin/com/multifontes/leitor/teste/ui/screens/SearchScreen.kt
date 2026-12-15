@@ -3,24 +3,31 @@ package com.multifontes.leitor.teste.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +35,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.layout.FlowRow
+import com.multifontes.leitor.teste.data.feed.SavedSearch
+import com.multifontes.leitor.teste.data.feed.SavedSearchesStore
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.model.Work
 import com.multifontes.leitor.teste.ui.components.EmptyState
@@ -54,8 +63,11 @@ fun SearchScreen(
     onWorkClick: (Work) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val factory = viewModelFactory {
-        initializer { SearchViewModel(repository) }
+        initializer {
+            SearchViewModel(repository, SavedSearchesStore(context.applicationContext))
+        }
     }
     val viewModel: SearchViewModel = viewModel(factory = factory)
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -63,6 +75,7 @@ fun SearchScreen(
     val results by viewModel.results.collectAsStateWithLifecycle()
     val genres by viewModel.genres.collectAsStateWithLifecycle()
     val selectedGenre by viewModel.selectedGenre.collectAsStateWithLifecycle()
+    val savedSearches by viewModel.savedSearches.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -84,6 +97,30 @@ fun SearchScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (query.isNotBlank()) {
+            Row(modifier = Modifier.padding(top = 8.dp)) {
+                OutlinedButton(onClick = { viewModel.saveCurrentSearch() }) {
+                    Text(text = "Guardar esta busca")
+                }
+            }
+        }
+
+        if (savedSearches.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                savedSearches.forEach { search ->
+                    SavedSearchChip(
+                        search = search,
+                        onClick = { viewModel.runSavedSearch(search) },
+                        onRemove = { viewModel.removeSavedSearch(search) },
+                    )
+                }
+            }
+        }
 
         // Abas Todas / Mangá / Anime.
         FlowRow(
@@ -197,5 +234,32 @@ private fun SearchTabChip(
             selectedContainerColor = MaterialTheme.colorScheme.primary,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         ),
+    )
+}
+
+/** Chip de busca guardada: tocar re-executa; o X remove-a. */
+@Composable
+private fun SavedSearchChip(
+    search: SavedSearch,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    InputChip(
+        selected = false,
+        onClick = onClick,
+        label = {
+            Text(text = search.query + if (search.anime) " · Anime" else " · Mangá")
+        },
+        trailingIcon = {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(24.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Remover busca guardada",
+                )
+            }
+        },
     )
 }

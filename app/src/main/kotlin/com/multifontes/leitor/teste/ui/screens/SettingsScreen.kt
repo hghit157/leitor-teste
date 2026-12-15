@@ -24,19 +24,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -61,7 +67,9 @@ import com.multifontes.leitor.teste.ui.viewmodel.SettingsViewModel
  * Ajustes (layout C): tema (Sistema/Escuro/Claro), cor de destaque
  * (Teal/Violeta/Rosa/Âmbar), preto absoluto, idioma (pt/en), layout do
  * leitor, direção de leitura, manter a tela ligada, backup
- * (exportar/importar .tachibk) e sobre (versão 1.3.4.3).
+ * (exportar/importar .tachibk) e sobre (versão 1.4.0). Novas secções
+ * da 1.4.0: sincronização WebDAV, servidor OPDS e tradução IA (modelo
+ * JA->PT do ML Kit).
  * O layout mostra "Downloads" com uso de disco — omitido: a onda de
  * downloads ainda não existe.
  */
@@ -71,13 +79,13 @@ fun SettingsScreen(
     settingsStore: SettingsStore,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val factory = viewModelFactory {
-        initializer { SettingsViewModel(repository, settingsStore) }
+        initializer { SettingsViewModel(context.applicationContext, repository, settingsStore) }
     }
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -304,6 +312,18 @@ fun SettingsScreen(
         }
 
         item {
+            WebDavSection(viewModel = viewModel)
+        }
+
+        item {
+            OpdsSection(viewModel = viewModel)
+        }
+
+        item {
+            TranslationSection(viewModel = viewModel)
+        }
+
+        item {
             SettingsSection(title = "Sobre") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Icon(
@@ -320,7 +340,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Versão 1.3.4.3",
+                            text = "Versão 1.4.0",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -448,5 +468,202 @@ private fun AccentDot(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Secções da 1.4.0
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SettingsTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    password: Boolean = false,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(text = label) },
+        singleLine = true,
+        visualTransformation = if (password) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun SectionNote(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+/** Sincronização WebDAV (função 4): config + auto-sync + sync agora. */
+@Composable
+private fun WebDavSection(viewModel: SettingsViewModel) {
+    val config by viewModel.webDavConfig.collectAsStateWithLifecycle()
+    val configured by viewModel.webDavConfigured.collectAsStateWithLifecycle()
+    val syncing by viewModel.syncing.collectAsStateWithLifecycle()
+    val syncResult by viewModel.syncResult.collectAsStateWithLifecycle()
+    val webDavMessage by viewModel.webDavMessage.collectAsStateWithLifecycle()
+
+    // Os campos seguem a config guardada; quando ela muda (ex.: depois
+    // de "Guardar"), os campos voltam ao valor guardado.
+    val savedUrl = config?.url.orEmpty()
+    val savedUser = config?.username.orEmpty()
+    val savedPass = config?.password.orEmpty()
+    var url by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var user by remember(savedUser) { mutableStateOf(savedUser) }
+    var pass by remember(savedPass) { mutableStateOf(savedPass) }
+
+    SettingsSection(title = "Sincronização WebDAV") {
+        SettingsTextField(
+            label = "URL do servidor",
+            value = url,
+            onValueChange = { url = it },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        SettingsTextField(
+            label = "Usuário",
+            value = user,
+            onValueChange = { user = it },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        SettingsTextField(
+            label = "Senha",
+            value = pass,
+            onValueChange = { pass = it },
+            password = true,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ThemeOptionCard(
+                label = "Guardar",
+                selected = false,
+                onClick = { viewModel.saveWebDavConfig(url, user, pass) },
+                modifier = Modifier.weight(1f),
+            )
+            ThemeOptionCard(
+                label = if (syncing) "A sincronizar…" else "Sincronizar agora",
+                selected = false,
+                onClick = { if (!syncing) viewModel.syncNow() },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val message = webDavMessage
+        if (message != null) {
+            SectionNote(text = message)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        val autoSync = config?.autoSync ?: false
+        SwitchRow(
+            label = "Sync automático",
+            checked = autoSync,
+            onCheckedChange = { viewModel.setWebDavAutoSync(it) },
+            enabled = configured,
+        )
+        val result = syncResult
+        if (result != null) {
+            val resultText = if (result.error != null) {
+                "Falha ao sincronizar: ${result.error}"
+            } else {
+                "Sincronizado: subidos ${if (result.uploaded) "sim" else "não"}, " +
+                    "descarregados ${if (result.downloaded) "sim" else "não"}, " +
+                    "${result.merged} mesclados."
+            }
+            SectionNote(text = resultText)
+        }
+        if (!configured) {
+            SectionNote(
+                text = "Sem servidor configurado: o sync guarda o progresso " +
+                    "e o histórico num ficheiro no teu WebDAV.",
+            )
+        }
+    }
+}
+
+/** Servidor OPDS (função 9): liga/desliga + URL base na rede local. */
+@Composable
+private fun OpdsSection(viewModel: SettingsViewModel) {
+    val enabled by viewModel.opdsEnabled.collectAsStateWithLifecycle()
+    val url by viewModel.opdsUrl.collectAsStateWithLifecycle()
+    val error by viewModel.opdsError.collectAsStateWithLifecycle()
+
+    SettingsSection(title = "Servidor OPDS") {
+        SwitchRow(
+            label = "Servidor OPDS",
+            checked = enabled,
+            onCheckedChange = { viewModel.setOpdsEnabled(it) },
+        )
+        if (enabled) {
+            val serverUrl = url
+            if (serverUrl != null) {
+                SectionNote(text = "Catálogo em: $serverUrl/opds")
+            } else {
+                val errorText = error
+                if (errorText != null) {
+                    SectionNote(text = errorText)
+                } else {
+                    SectionNote(text = "A ligar o servidor…")
+                }
+            }
+        }
+        SectionNote(
+            text = "Rede local, sem senha. Só publica a tua biblioteca " +
+                "local — não exponhas a porta fora da rede de casa.",
+        )
+    }
+}
+
+/** Tradução IA (função 1): estado do modelo JA->PT + download. */
+@Composable
+private fun TranslationSection(viewModel: SettingsViewModel) {
+    val ready by viewModel.translationReady.collectAsStateWithLifecycle()
+    val progress by viewModel.translationProgress.collectAsStateWithLifecycle()
+    val downloading by viewModel.downloadingModel.collectAsStateWithLifecycle()
+    val error by viewModel.translationError.collectAsStateWithLifecycle()
+
+    SettingsSection(title = "Tradução IA") {
+        val readyState = ready
+        val statusText = when (readyState) {
+            true -> "Modelo de tradução JA→PT pronto."
+            false -> "Modelo de tradução JA→PT por baixar (~30 MB)."
+            null -> "A verificar o modelo de tradução…"
+        }
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ThemeOptionCard(
+            label = if (downloading) "A baixar modelo…" else "Baixar modelo de tradução (JA→PT)",
+            selected = false,
+            onClick = { if (!downloading) viewModel.downloadTranslationModel() },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (downloading) {
+            Spacer(modifier = Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SectionNote(
+                text = "O ML Kit não mostra percentagem: a barra só " +
+                    "mexe quando o modelo fica pronto.",
+            )
+        }
+        val errorText = error
+        if (errorText != null) {
+            SectionNote(text = "Falha ao baixar o modelo: $errorText")
+        }
     }
 }
