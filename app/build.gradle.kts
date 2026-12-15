@@ -74,13 +74,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
 
     // Rota B (pesquisa em research-libraries.md):
-    // Coil 3.6.3 — 3.7.0 exige Kotlin 2.5.0 + compileSdk 37, fora desta
-    // base; 3.6.3 é a versão que o Mihon usa (libs.versions.toml).
-    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
-    // Telephoto 0.19.0 — zoom/pan no leitor (zoomable + ZoomableAsyncImage p/ Coil 3).
+    // Coil 2.7.0 — o Coil 3.6.3 foi REMOVIDO no fix do build #22: os
+    // AARs do Coil 3 (e o Compose 1.12.0 que ele puxa) exigem
+    // compileSdk 37, e esta base usa 35 (ver STATUS.md). O Coil 2.7.0
+    // tem minCompileSdk=1 (verificado no AAR real) e a API do
+    // AsyncImage usada nas telas é igual nas duas versões. Sem
+    // coil-network-okhttp: o Coil 2 já traz o fetcher OkHttp.
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    // Telephoto 0.19.0 — zoom/pan no leitor (zoomable + ZoomableAsyncImage
+    // p/ Coil 2). A variante coil3 foi removida no mesmo fix do build #22.
     implementation("me.saket.telephoto:zoomable:0.19.0")
-    implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
+    implementation("me.saket.telephoto:zoomable-image-coil:0.19.0")
     // Lottie 6.7.1 — animações (loadings, empty states).
     implementation("com.airbnb.android:lottie-compose:6.7.1")
     // DataStore — preferências/ajustes (substituto do SharedPreferences).
@@ -94,13 +98,17 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.1")
 
     // Player: Media3 1.6.1 (mesma versão provada no Otaku Life) +
-    // libmpv 1.4.0 (midasvo, Maven Central, min API 26, GPL-3.0 — é o
-    // que leva o APK universal aos 100–150 MB; o repo é público, por
-    // isso a obrigação GPL de oferecer o código fica satisfeita).
+    // libmpv 0.5.1 (dev.jdtech.mpv, Maven Central, min API 26, GPL-3.0
+    // — é o que leva o APK universal aos 100–150 MB; o repo é público,
+    // por isso a obrigação GPL de oferecer o código fica satisfeita).
+    // O libmpv 1.4.0 (midasvo) foi REMOVIDO no fix do build #22: o AAR
+    // 1.4.0 (e o 1.3.0, verificado) exige compileSdk 37; o 0.5.1 tem
+    // minCompileSdk=1 (verificado no AAR real, 44 MB, 4 ABIs). A API
+    // do 0.5.1 é o singleton estático com observers — ver MpvPlayer.kt.
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
     implementation("androidx.media3:media3-ui:1.6.1")
-    implementation("io.github.midasvo:libmpv:1.4.0")
+    implementation("dev.jdtech.mpv:libmpv:0.5.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
