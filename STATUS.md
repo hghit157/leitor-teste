@@ -1,4 +1,37 @@
-# STATUS — Otaku Life Teste 1.4.1
+# STATUS — Otaku Life Teste 1.4.2
+
+## 1.4.2 — Ajustes não fecham mais o app + UA nas páginas (15/12/2026)
+
+Versão **1.4.2 / versionCode 6** (mantém o split só arm64-v8a da
+1.4.1). Motivo: teste da 1.4.0 no telemóvel do Malavia (vídeo
+15/12 ~15:14) — **tocar no botão Ajustes fecha o app** sem mostrar
+nada, e as páginas do MangaFlix continuam pretas.
+
+- **Ajustes (o bug):** o `SettingsViewModel` nasce os três
+  subsistemas novos da 1.4.0 no construtor (WebDAV, OPDS, ML Kit).
+  Se um deles rebenta ao nascer (suspeito nº 1: o
+  `RemoteModelManager.getInstance()` do ML Kit, chamado no
+  construtor do `ModelDownloader`), o ViewModel morre e a tela
+  nunca aparece. Fix: cada subsistema nasce dentro de
+  `runCatching` e vira null; a tela abre na mesma e mostra um
+  aviso no topo a dizer qual não arrancou. De bónus: o `init` foi
+  para o fim da classe — em Kotlin, inits correm na ordem em que
+  aparecem, e o `init` da 1.4.0 lia `translator` antes de ele
+  nascer (o primeiro `refreshTranslationReady()` falhava sempre
+  em silêncio).
+- **Leitor MangaFlix:** no vídeo, o Cap. 0 de "Salvar o Mundo"
+  fica preto (só ~2 s de espera, net lenta — pode ser só isso) e
+  o Cap. 1 de "Martial Peak" também; já o Cap. 2 de "O Vilão
+  Predestinado" (Manhastro) carrega a pág. 1 e mostra o erro com
+  o host na pág. 2 — ou seja, a UI de erro da 1.4.3 funciona.
+  Tentativa nova: os pedidos de imagem do Coil passam a levar o
+  User-Agent de navegador do `ApiClient` (as chamadas JSON já
+  usam esse UA e passam; o Coil pedia com "okhttp/4.x"). Sem
+  `Referer` (a 1.4.3 provou que não era isso). Se continuar
+  preto, o próximo passo é pedir-lhe para esperar 10 s numa
+  página e dizer se aparece o erro ou se carrega.
+- **Biblioteca a 0 no vídeo:** esperado — instalação nova da
+  1.4.0, ele ainda não importou o .tachibk nela.
 
 ## 1.4.1 — APK só arm64-v8a (15/12/2026)
 
