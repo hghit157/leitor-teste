@@ -63,7 +63,7 @@ import com.multifontes.leitor.teste.ui.viewmodel.ReaderViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
-import me.saket.telephoto.zoomable.rememberZoomableState
+import me.saket.telephoto.zoomable.rememberZoomableImageState
 
 /**
  * Leitor (layout A): páginas com zoom (Telephoto), modo vertical
@@ -323,7 +323,7 @@ private fun VerticalReader(
                 model = url,
                 contentDescription = "Página ${index + 1}",
                 contentScale = ContentScale.FillWidth,
-                state = rememberZoomableState(),
+                state = rememberZoomableImageState(),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -349,7 +349,7 @@ private fun PagedReader(
             model = pages[page],
             contentDescription = "Página ${page + 1}",
             contentScale = ContentScale.Fit,
-            state = rememberZoomableState(),
+            state = rememberZoomableImageState(),
             modifier = Modifier.fillMaxSize(),
         )
     }

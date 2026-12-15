@@ -286,7 +286,7 @@ private fun HistoryList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(history, key = { it.workKey }) { entry ->
+        androidx.compose.foundation.lazy.items(history, key = { it.workKey }) { entry ->
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
