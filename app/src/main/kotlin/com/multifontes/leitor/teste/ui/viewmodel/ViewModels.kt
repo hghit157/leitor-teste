@@ -1,16 +1,28 @@
 package com.multifontes.leitor.teste.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.multifontes.leitor.teste.data.backup.BackupManager
+import com.multifontes.leitor.teste.data.feed.FeedData
+import com.multifontes.leitor.teste.data.feed.FeedRepository
+import com.multifontes.leitor.teste.data.feed.SavedSearch
+import com.multifontes.leitor.teste.data.feed.SavedSearchesStore
+import com.multifontes.leitor.teste.data.feed.recommend
+import com.multifontes.leitor.teste.data.library.DuplicateGroup
+import com.multifontes.leitor.teste.data.library.DynamicCategories
+import com.multifontes.leitor.teste.data.library.DynamicCategory
+import com.multifontes.leitor.teste.data.library.MergeManager
+import com.multifontes.leitor.teste.data.library.MigrationManager
+import com.multifontes.leitor.teste.data.library.MigrationPlan
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
+import com.multifontes.leitor.teste.data.shortcuts.updateContinueShortcut
+import com.multifontes.leitor.teste.data.stats.ReadingStats
+import com.multifontes.leitor.teste.data.stats.RecentContinue
+import com.multifontes.leitor.teste.data.stats.RecentsData
+import com.multifontes.leitor.teste.data.stats.RecentsRepository
+import com.multifontes.leitor.teste.data.stats.StatsRepository
 import com.multifontes.leitor.teste.data.settings.Settings
 import com.multifontes.leitor.teste.data.settings.SettingsStore
-import com.multifontes.leitor.teste.ui.settings.Accent
-import com.multifontes.leitor.teste.ui.settings.AppLanguage
-import com.multifontes.leitor.teste.ui.settings.ReadingDirection
-import com.multifontes.leitor.teste.ui.settings.ReadingLayout
-import com.multifontes.leitor.teste.ui.settings.ThemeMode
 import com.multifontes.leitor.teste.db.FavoriteEntity
 import com.multifontes.leitor.teste.db.HistoryEntity
 import com.multifontes.leitor.teste.model.Chapter
@@ -164,13 +176,21 @@ class HomeViewModel(private val repository: LibraryRepository) : ViewModel() {
 
 enum class SearchTab { ALL, MANGA, ANIME }
 
-class SearchViewModel(private val repository: LibraryRepository) : ViewModel() {
+class SearchViewModel(
+    private val repository: LibraryRepository,
+    private val savedSearchesStore: SavedSearchesStore,
+) : ViewModel() {
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _tab = MutableStateFlow(SearchTab.ALL)
     val tab: StateFlow<SearchTab> = _tab.asStateFlow()
+
+    /** Buscas guardadas, da mais recente à mais antiga. */
+    val savedSearches: StateFlow<List<SavedSearch>> =
+        savedSearchesStore.savedSearchesFlow()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _results = MutableStateFlow<ListState<Work>>(ListState.Loading)
     val results: StateFlow<ListState<Work>> = _results.asStateFlow()
@@ -210,6 +230,31 @@ class SearchViewModel(private val repository: LibraryRepository) : ViewModel() {
     fun retry() {
         val currentQuery = _query.value
         if (currentQuery.isBlank()) loadLatest() else search(currentQuery)
+    }
+
+    /** Re-executa uma busca guardada (aba + texto). */
+    fun runSavedSearch(search: SavedSearch) {
+        _tab.value = if (search.anime) SearchTab.ANIME else SearchTab.MANGA
+        setQuery(search.query)
+    }
+
+    /**
+     * Guarda a busca actual (texto + aba). Nada quando o texto está
+     * vazio. A aba "Todas" guarda-se como busca de mangá (o modelo só
+     * distingue mangá/anime).
+     */
+    fun saveCurrentSearch() {
+        val currentQuery = _query.value
+        if (currentQuery.isBlank()) return
+        viewModelScope.launch {
+            savedSearchesStore.saveSearch(currentQuery, _tab.value == SearchTab.ANIME)
+        }
+    }
+
+    fun removeSavedSearch(search: SavedSearch) {
+        viewModelScope.launch {
+            savedSearchesStore.removeSearch(search.query, search.anime)
+        }
     }
 
     /** Sem texto: últimos lançamentos de mangá + anime. */
@@ -291,6 +336,10 @@ class LibraryViewModel(private val repository: LibraryRepository) : ViewModel() 
     private val _genresByWork = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val genresByWork: StateFlow<Map<String, List<String>>> = _genresByWork.asStateFlow()
 
+    /** Categorias dinâmicas (tipo → fonte → status → género). */
+    private val _categories = MutableStateFlow<List<DynamicCategory>>(emptyList())
+    val categories: StateFlow<List<DynamicCategory>> = _categories.asStateFlow()
+
     private val _filter = MutableStateFlow(LibraryFilter.ALL)
     val filter: StateFlow<LibraryFilter> = _filter.asStateFlow()
 
@@ -332,6 +381,14 @@ class LibraryViewModel(private val repository: LibraryRepository) : ViewModel() 
                 refreshProgress(favs)
                 resolveGenres(favs)
             }
+        }
+        viewModelScope.launch {
+            combine(favorites, _genresByWork) { _, genres -> genres }
+                .collect { genres ->
+                    _categories.value = runCatching {
+                        DynamicCategories.group(repository, genres)
+                    }.getOrDefault(emptyList())
+                }
         }
     }
 
@@ -571,6 +628,12 @@ sealed interface ReaderState {
 class ReaderViewModel(
     private val repository: LibraryRepository,
     private val settingsStore: SettingsStore,
+    /**
+     * Context da app para o atalho "Continuar lendo" (opcional: a
+     * ReaderScreen ainda não o passa — ver [updateShortcut]. Sem ele
+     * o atalho é actualizado pela tela de Detalhes).
+     */
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ReaderState>(ReaderState.Loading)
@@ -581,6 +644,7 @@ class ReaderViewModel(
 
     private var currentWorkKey: String = ""
     private var currentChapterId: String = ""
+    private var currentTitle: String = ""
 
     fun load(workKey: String, chapterId: String) {
         currentWorkKey = workKey
@@ -597,6 +661,8 @@ class ReaderViewModel(
                 val pages = repository.chapterPages(chapter)
                 repository.updateProgress(workKey, chapter.number)
                 repository.recordHistory(workKey, chapter.number, chapter.name)
+                currentTitle = full.title
+                updateShortcut(chapter)
                 ReaderState.Ready(full, chapters, chapter, pages)
             } catch (e: Exception) {
                 ReaderState.Error(errorMessage(e))
@@ -614,80 +680,322 @@ class ReaderViewModel(
             runCatching {
                 repository.updateProgress(currentWorkKey, chapter.number)
                 repository.recordHistory(currentWorkKey, chapter.number, chapter.name)
+                updateShortcut(chapter)
+            }
+        }
+    }
+
+    /**
+     * Actualiza o atalho dinâmico "Continuar lendo" para o capítulo
+     * acabado de ler. Sem [appContext] não faz nada — a ReaderScreen
+     * precisa de construir o ViewModel com
+     * `ReaderViewModel(repository, settingsStore, context.applicationContext)`
+     * para isto funcionar dentro do leitor; até lá, o atalho é
+     * actualizado na tela de Detalhes ao tocar num capítulo.
+     */
+    private fun updateShortcut(chapter: Chapter) {
+        val context = appContext ?: return
+        val title = currentTitle
+        if (title.isBlank()) return
+        runCatching {
+            updateContinueShortcut(context, currentWorkKey, title, chapter.number)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feed
+// ---------------------------------------------------------------------------
+
+sealed interface FeedState {
+    data object Loading : FeedState
+    data class Data(val feed: FeedData, val recommendations: List<Work>) : FeedState
+    data class Error(val message: String) : FeedState
+}
+
+class FeedViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
+    val state: StateFlow<FeedState> = _state.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            _state.value = FeedState.Loading
+            _state.value = try {
+                val feed = FeedRepository().loadFeed(repository)
+                val favorites = repository.favoritesFlow().first()
+                val favoriteWorks = favorites.map { fav ->
+                    val (source, id) = parseWorkKey(fav.workKey)
+                    placeholderWork(source, id).copy(title = fav.title, coverUrl = fav.coverUrl)
+                }
+                val recommendations = recommend(repository, favoriteWorks)
+                FeedState.Data(feed, recommendations)
+            } catch (e: Exception) {
+                FeedState.Error(errorMessage(e))
             }
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Ajustes
+// Estatísticas
 // ---------------------------------------------------------------------------
 
-class SettingsViewModel(
-    private val repository: LibraryRepository,
-    private val settingsStore: SettingsStore,
-) : ViewModel() {
+sealed interface StatsState {
+    data object Loading : StatsState
+    data class Data(val stats: ReadingStats) : StatsState
+    data class Error(val message: String) : StatsState
+}
 
-    val settings: StateFlow<Settings> = settingsStore.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Settings())
+class StatsViewModel(private val repository: LibraryRepository) : ViewModel() {
 
-    private val _backupMessage = MutableStateFlow<String?>(null)
-    val backupMessage: StateFlow<String?> = _backupMessage.asStateFlow()
+    private val _state = MutableStateFlow<StatsState>(StatsState.Loading)
+    val state: StateFlow<StatsState> = _state.asStateFlow()
 
-    private fun launchUpdate(block: suspend () -> Unit) {
-        viewModelScope.launch { runCatching { block() } }
+    init {
+        load()
     }
 
-    fun setThemeMode(mode: ThemeMode) = launchUpdate { settingsStore.updateThemeMode(mode.name) }
-    fun setAccent(accent: Accent) = launchUpdate { settingsStore.updateAccent(accent.name) }
-    fun setPureBlack(enabled: Boolean) = launchUpdate { settingsStore.updatePureBlack(enabled) }
-    fun setLanguage(language: AppLanguage) = launchUpdate { settingsStore.updateLanguage(language.code) }
-    fun setReadingLayout(layout: ReadingLayout) =
-        launchUpdate { settingsStore.updateReaderLayout(layout.name) }
-    fun setReadingDirection(direction: ReadingDirection) =
-        launchUpdate { settingsStore.updateReadingDirection(direction.name) }
-    fun setKeepScreenOn(enabled: Boolean) =
-        launchUpdate { settingsStore.updateKeepScreenOn(enabled) }
-
-    fun clearBackupMessage() {
-        _backupMessage.value = null
-    }
-
-    /** Exporta o backup (.tachibk) e devolve o JSON para gravar no ficheiro. */
-    fun exportBackup(onJson: (String) -> Unit) {
+    fun load() {
         viewModelScope.launch {
-            runCatching {
-                val manager = BackupManager(repository)
-                manager.exportBackup()
-            }.onSuccess { json ->
-                onJson(json)
-                _backupMessage.value = "Backup exportado."
-            }.onFailure { e ->
-                _backupMessage.value = "Falha ao exportar: ${errorMessage(e)}"
+            _state.value = StatsState.Loading
+            _state.value = try {
+                StatsState.Data(StatsRepository.compute(repository))
+            } catch (e: Exception) {
+                StatsState.Error(errorMessage(e))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Recentes
+// ---------------------------------------------------------------------------
+
+sealed interface RecentsState {
+    data object Loading : RecentsState
+    data class Data(val data: RecentsData) : RecentsState
+    data class Error(val message: String) : RecentsState
+}
+
+class RecentsViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _state = MutableStateFlow<RecentsState>(RecentsState.Loading)
+    val state: StateFlow<RecentsState> = _state.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            _state.value = RecentsState.Loading
+            _state.value = try {
+                RecentsState.Data(RecentsRepository.recents(repository))
+            } catch (e: Exception) {
+                RecentsState.Error(errorMessage(e))
             }
         }
     }
 
-    /** Importa um backup (.tachibk real do Komikku ou JSON do app) a partir dos bytes do ficheiro. */
-    fun importBackup(bytes: ByteArray) {
+    /**
+     * Abre o próximo capítulo/episódio de [item]: resolve o id pelo
+     * número e chama [onChapter]/[onEpisode]; sem número, sem
+     * correspondência ou com falha de rede, abre os detalhes
+     * ([onDetails]) — o leitor resolve o próximo não lido lá.
+     */
+    fun openContinue(
+        item: RecentContinue,
+        onChapter: (String, String) -> Unit,
+        onEpisode: (String, String) -> Unit,
+        onDetails: (String) -> Unit,
+    ) {
+        val target = item.nextChapterNumber
+        if (target == null) {
+            onDetails(item.workKey)
+            return
+        }
+        viewModelScope.launch {
+            val opened = runCatching {
+                val (source, id) = parseWorkKey(item.workKey)
+                val work = placeholderWork(source, id)
+                if (item.isAnime) {
+                    val (_, episodes) = repository.animeDetails(work)
+                    val episode = episodes.firstOrNull { it.number == target }
+                        ?: episodes.filter { it.number > item.lastChapterNumber }
+                            .minByOrNull { it.number }
+                    if (episode != null) {
+                        onEpisode(item.workKey, episode.id)
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    val (_, chapters) = repository.mangaDetails(work)
+                    val chapter = chapters.firstOrNull { it.number == target }
+                        ?: chapters.filter { it.number > item.lastChapterNumber }
+                            .minByOrNull { it.number }
+                    if (chapter != null) {
+                        onChapter(item.workKey, chapter.id)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }.getOrDefault(false)
+            if (!opened) onDetails(item.workKey)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ferramentas da biblioteca (mesclar duplicadas + migração de fonte)
+// ---------------------------------------------------------------------------
+
+class LibraryToolsViewModel(
+    private val repository: LibraryRepository,
+    private val mergeManager: MergeManager,
+) : ViewModel() {
+
+    /** Favoritos por workKey, para mostrar títulos/fontes nos grupos. */
+    private val _favoritesByKey = MutableStateFlow<Map<String, FavoriteEntity>>(emptyMap())
+    val favoritesByKey: StateFlow<Map<String, FavoriteEntity>> = _favoritesByKey.asStateFlow()
+
+    private val _duplicates = MutableStateFlow<List<DuplicateGroup>>(emptyList())
+    val duplicates: StateFlow<List<DuplicateGroup>> = _duplicates.asStateFlow()
+
+    /** Grupos já mesclados: canónico -> workKeys. */
+    val mergedGroups: StateFlow<Map<String, List<String>>> =
+        mergeManager.mergedFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    // ---------- Migração ----------
+
+    private val _fromSource = MutableStateFlow(SourceId.MANGAFLIX)
+    val fromSource: StateFlow<SourceId> = _fromSource.asStateFlow()
+
+    private val _destQuery = MutableStateFlow("")
+    val destQuery: StateFlow<String> = _destQuery.asStateFlow()
+
+    private val _destResults = MutableStateFlow<ListState<Work>>(ListState.Data(emptyList()))
+    val destResults: StateFlow<ListState<Work>> = _destResults.asStateFlow()
+
+    private val _plan = MutableStateFlow<MigrationPlan?>(null)
+    val plan: StateFlow<MigrationPlan?> = _plan.asStateFlow()
+
+    private val _planError = MutableStateFlow<String?>(null)
+    val planError: StateFlow<String?> = _planError.asStateFlow()
+
+    private val _migrationMessage = MutableStateFlow<String?>(null)
+    val migrationMessage: StateFlow<String?> = _migrationMessage.asStateFlow()
+
+    init {
+        refreshDuplicates()
+    }
+
+    fun refreshDuplicates() {
+        viewModelScope.launch {
+            val favorites = runCatching {
+                repository.favoritesFlow().first()
+            }.getOrDefault(emptyList())
+            _favoritesByKey.value = favorites.associateBy { it.workKey }
+            _duplicates.value = mergeManager.findDuplicates(favorites)
+        }
+    }
+
+    fun mergeGroup(group: DuplicateGroup) {
         viewModelScope.launch {
             runCatching {
-                val manager = BackupManager(repository)
-                manager.importBackup(bytes)
-            }.onSuccess { result ->
-                val parts = buildList {
-                    if (result.imported > 0) add("${result.imported} importados")
-                    if (result.skipped > 0) add("${result.skipped} ignorados")
-                    if (result.blockedAdult > 0) add("${result.blockedAdult} adultos bloqueados")
-                    if (result.errors.isNotEmpty()) add("${result.errors.size} erros")
-                }
-                _backupMessage.value = if (parts.isEmpty()) {
-                    "Nada para importar."
-                } else {
-                    "Backup importado: ${parts.joinToString(", ")}."
-                }
+                mergeManager.merge(group.canonicalWorkKey, group.workKeys - group.canonicalWorkKey)
+            }
+            refreshDuplicates()
+        }
+    }
+
+    fun unmerge(workKey: String) {
+        viewModelScope.launch {
+            runCatching { mergeManager.unmerge(workKey) }
+            refreshDuplicates()
+        }
+    }
+
+    fun setFromSource(source: SourceId) {
+        _fromSource.value = source
+        _plan.value = null
+        _planError.value = null
+    }
+
+    fun setDestQuery(value: String) {
+        _destQuery.value = value
+    }
+
+    /** Busca a obra de destino nas fontes diferentes da origem. */
+    fun searchDestination() {
+        val query = _destQuery.value
+        if (query.isBlank()) return
+        val source = _fromSource.value
+        viewModelScope.launch {
+            _destResults.value = ListState.Loading
+            _destResults.value = try {
+                val manga = async { repository.searchManga(query, 1) }
+                val anime = async { repository.searchAnime(query, 1) }
+                val combined = (manga.await() + anime.await())
+                    .filter { it.source != source }
+                ListState.Data(combined)
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    /** Calcula o plano de migração para a obra de destino escolhida. */
+    fun selectDestination(work: Work) {
+        viewModelScope.launch {
+            _planError.value = null
+            _plan.value = runCatching {
+                MigrationManager.planMigration(repository, _fromSource.value, work)
             }.onFailure { e ->
-                _backupMessage.value = "Falha ao importar: ${errorMessage(e)}"
+                _planError.value = errorMessage(e)
+            }.getOrNull()
+        }
+    }
+
+    fun clearPlan() {
+        _plan.value = null
+        _planError.value = null
+    }
+
+    fun clearMigrationMessage() {
+        _migrationMessage.value = null
+    }
+
+    /**
+     * Aplica o plano: copia progresso/histórico e, se [removeSource]
+     * for true, remove a origem dos favoritos via
+     * [LibraryRepository.removeFavorite]. O `applyMigration` recebe o
+     * plano com `removeSource = false` — a remoção é feita aqui para
+     * não depender do `toggleFavorite`.
+     */
+    fun applyMigration(removeSource: Boolean) {
+        val currentPlan = _plan.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                MigrationManager.applyMigration(repository, currentPlan.copy(removeSource = false))
+                if (removeSource) repository.removeFavorite(currentPlan.fromWorkKey)
+            }.onSuccess {
+                _migrationMessage.value = if (removeSource) {
+                    "Migração aplicada e origem removida dos favoritos."
+                } else {
+                    "Migração aplicada. A origem continua nos favoritos."
+                }
+                _plan.value = null
+                refreshDuplicates()
+            }.onFailure { e ->
+                _migrationMessage.value = "Falha ao migrar: ${errorMessage(e)}"
             }
         }
     }
