@@ -8,8 +8,14 @@
 //   Detalhe:  GET /dados?manga_id={id}&page=1&limit=1
 //   Capítulos: GET /dados/{mangaId} (lista completa, NÃO ordenada — ordenar aqui)
 //   Páginas:  GET /paginas/{capituloId} -> {baseUrl}/{hash}/{ficheiro}
-//             Se data.text == true, o capítulo é NOVEL (só texto) e não
-//             tem imagens — lança erro nesse caso.
+//             Se data.text == true, o capítulo é NOVEL (só texto): o
+//             texto vem NA MESMA resposta, em data.chapter.text (string
+//             simples com parágrafos separados por "\n\n") — verificado
+//             ao vivo em 15/12/2026 (cap. 509385, "Crown Crow" cap. 1) e
+//             no bundle JS do site (getPaginas, main-*.js), que aceita
+//             ainda chapter.data como lista de trechos e chapter como
+//             string direta. pages() devolve lista vazia nesse caso e
+//             textContent() devolve o texto limpo.
 //   Capas: campo imagem/capa sem esquema — prefixar https:// e trocar
 //   host .manhastro.com -> .manhastro.net (igual ao JS do site).
 // Adaptado da fonte da extensão (mesmos endpoints e campos).
@@ -26,6 +32,13 @@ import com.multifontes.leitor.teste.data.dto.ManhastroPagesResponseDto
 import com.multifontes.leitor.teste.model.Chapter
 import com.multifontes.leitor.teste.model.SourceId
 import com.multifontes.leitor.teste.model.Work
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -111,19 +124,92 @@ class ManhastroApi : MangaSource {
         return result.data.firstOrNull()?.manga_id
     }
 
+    /**
+     * URLs das imagens das páginas de um capítulo, na ordem de leitura.
+     * Capítulo de novel (data.text == true) NÃO tem imagens: devolve
+     * lista vazia em vez de lançar exceção. A UI deve chamar
+     * [textContent] primeiro e só cair aqui para capítulos de imagens.
+     */
     override suspend fun pages(chapter: Chapter): List<String> {
-        val result = ApiClient.json.decodeFromString<ManhastroPagesResponseDto>(
-            ApiClient.getJson("$apiUrl/paginas/${chapter.id}"),
-        )
-        val data = result.data
-            ?: throw Exception("Manhastro: resposta de páginas vazia (capítulo ${chapter.id})")
-        if (data.text) {
-            throw Exception("Manhastro: capítulo em texto (novel) não suportado")
-        }
-        val pages = data.chapter
+        val raw = ApiClient.getJson("$apiUrl/paginas/${chapter.id}")
+        val data = pagesDataObject(raw, chapter.id)
+        if (isTextChapter(data)) return emptyList()
+        // Caminho de imagens: o DTO existente continua a servir aqui —
+        // data.chapter é {baseUrl, hash, data[]} quando text == false.
+        val result = ApiClient.json.decodeFromString<ManhastroPagesResponseDto>(raw)
+        val pages = result.data?.chapter
             ?: throw Exception("Manhastro: capítulo sem imagens (capítulo ${chapter.id})")
         return pages.data.map { file -> "${pages.baseUrl}/${pages.hash}/$file" }
     }
+
+    /**
+     * Texto de um capítulo de novel (só texto), ou null quando o capítulo
+     * é de imagens ou a resposta não traz texto. O texto vem da MESMA
+     * resposta de `GET /paginas/{id}` (data.text == true): o próprio
+     * site lê-o dali (getPaginas no bundle JS) — não há outro endpoint.
+     * O texto observado ao vivo é simples (parágrafos com "\n\n"); as
+     * tags HTML são removidas por defesa, caso algum capítulo as traga.
+     */
+    override suspend fun textContent(chapter: Chapter): String? {
+        val raw = ApiClient.getJson("$apiUrl/paginas/${chapter.id}")
+        val data = try {
+            pagesDataObject(raw, chapter.id)
+        } catch (_: Exception) {
+            return null
+        }
+        if (!isTextChapter(data)) return null
+        val text = extractChapterText(data["chapter"])
+            ?: return null
+        val clean = stripHtml(text).trim()
+        return clean.ifBlank { null }
+    }
+
+    /**
+     * O objeto `data` de `GET /paginas/{id}`. Lança Exception quando a
+     * resposta não é um objeto com `data` (ex.: success == false, quando
+     * `data` é a mensagem "Nenhum dado encontrado...").
+     */
+    private fun pagesDataObject(raw: String, chapterId: String): JsonObject {
+        val root = ApiClient.json.parseToJsonElement(raw).jsonObject
+        return root["data"] as? JsonObject
+            ?: throw Exception("Manhastro: resposta de páginas vazia (capítulo $chapterId)")
+    }
+
+    /** true quando `data.text == true` (capítulo de novel). Ausente conta como false. */
+    private fun isTextChapter(data: JsonObject): Boolean =
+        (data["text"] as? JsonPrimitive)?.booleanOrNull == true
+
+    /**
+     * Extrai o texto de um capítulo de novel, nas três formas que o
+     * próprio site aceita para `data.chapter` (getPaginas, bundle JS):
+     * objeto com `text` (string), objeto com `data` (lista de trechos,
+     * junta com "\n\n") ou string direta.
+     */
+    private fun extractChapterText(chapter: JsonElement?): String? {
+        val fromChapter = when (chapter) {
+            is JsonObject -> (chapter["text"] as? JsonPrimitive)?.contentOrNull
+                ?: (chapter["data"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.joinToString("\n\n")
+            is JsonPrimitive -> chapter.contentOrNull
+            else -> null
+        }
+        return fromChapter?.takeIf { it.isNotBlank() }
+    }
+
+    /** Remove tags HTML e descodifica as entidades mais comuns. */
+    private fun stripHtml(raw: String): String = raw
+        .replace(TAG_REGEX, "")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+
+    private val TAG_REGEX = Regex("<[^>]*>")
 
     private fun ManhastroMangaDto.toWork() = Work(
         id = manga_id.toString(),

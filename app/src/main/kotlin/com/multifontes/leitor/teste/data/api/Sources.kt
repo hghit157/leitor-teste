@@ -21,6 +21,15 @@ interface MangaSource {
 
     /** URLs das imagens das páginas de um capítulo, na ordem de leitura. */
     suspend fun pages(chapter: Chapter): List<String>
+
+    /**
+     * Texto de um capítulo de novel, ou null quando a fonte não tem
+     * capítulos de texto ou o capítulo é de imagens. Por omissão null —
+     * só a Manhastro implementa (o texto vem em `GET /paginas/{id}` com
+     * `data.text == true`). A UI deve chamar isto antes de `pages()`:
+     * se devolver texto, abre o leitor de texto; senão, `pages()`.
+     */
+    suspend fun textContent(chapter: Chapter): String? = null
 }
 
 /** Fonte de anime (AnimeFire): listagem + player nativo via API interna. */
