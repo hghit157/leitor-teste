@@ -86,6 +86,7 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
+    val initWarning by viewModel.initWarning.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -134,6 +135,21 @@ fun SettingsScreen(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
             )
+        }
+
+        // 1.4.2: quando um subsistema novo (WebDAV, OPDS, tradução IA)
+        // não arranca, a tela abre na mesma e avisa aqui — antes disso
+        // a falha fechava o app todo ao tocar em Ajustes.
+        val warning = initWarning
+        if (warning != null) {
+            item {
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
         }
 
         item {

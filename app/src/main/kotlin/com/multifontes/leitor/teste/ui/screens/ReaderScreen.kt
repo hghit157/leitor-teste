@@ -77,6 +77,7 @@ import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.multifontes.leitor.teste.data.api.ApiClient
 import com.multifontes.leitor.teste.data.api.MangaSource
 import com.multifontes.leitor.teste.data.api.Sources
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
@@ -882,8 +883,25 @@ private fun PagedReader(
 }
 
 /**
- * Uma página do capítulo: [AsyncImage] simples (Coil 2) com só a URL,
- * igual ao Otaku Life — sem `Referer`, sem pedido personalizado.
+ * Pedido de imagem de página com o User-Agent de navegador do
+ * [ApiClient] (1.4.2): as chamadas JSON das fontes já usam esse UA e
+ * passam; o Coil, por omissão, pede com "okhttp/4.x" — e no vídeo de
+ * teste da 1.4.0 as páginas do MangaFlix ficavam a carregar sem erro
+ * visível, enquanto as capas (mesmo CDN) e as páginas do Manhastro
+ * carregavam. Sem `Referer` (a 1.4.3 já provou que o `Referer` não
+ * era o problema).
+ */
+private fun pageImageRequest(context: Context, pageUrl: String): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(pageUrl)
+        .setHeader("User-Agent", ApiClient.USER_AGENT)
+        .build()
+
+/**
+ * Uma página do capítulo: [AsyncImage] simples (Coil 2) — o pedido
+ * leva o User-Agent de navegador do [ApiClient] (1.4.2, ver
+ * [pageImageRequest]); sem `Referer` (a 1.4.3 provou que o `Referer`
+ * não era o problema).
  * Placeholder escuro como no Otaku Life e zoom por toque duplo
  * (1x ↔ 2x, sem pinch). Se a imagem falhar, mostra o erro no lugar
  * da página, com o host da URL para diagnóstico — tocar tenta de novo.
@@ -904,6 +922,7 @@ private fun PageImage(
     translationPageHeight: Int,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var zoomed by remember(pageUrl) { mutableStateOf(false) }
     var failed by remember(pageUrl) { mutableStateOf(false) }
     var retryKey by remember(pageUrl) { mutableIntStateOf(0) }
@@ -933,7 +952,7 @@ private fun PageImage(
         // tentar de novo não mudaria nada, porque o model é a mesma URL.
         key(pageUrl, retryKey) {
             AsyncImage(
-                model = pageUrl,
+                model = pageImageRequest(context, pageUrl),
                 contentDescription = "Página $pageNumber",
                 contentScale = contentScale,
                 placeholder = ColorPainter(Color(0xFF1A1A1A)),
@@ -978,7 +997,7 @@ private fun PageImage(
                     )
                 } else {
                     AsyncImage(
-                        model = pageUrl,
+                        model = pageImageRequest(context, pageUrl),
                         contentDescription = "Página $pageNumber",
                         contentScale = contentScale,
                         placeholder = ColorPainter(Color(0xFF1A1A1A)),
@@ -1034,7 +1053,7 @@ private fun EnhancedPageImage(
     val bitmap = enhancedBitmap
     when {
         enhanceFailed -> AsyncImage(
-            model = pageUrl,
+            model = pageImageRequest(context, pageUrl),
             contentDescription = "Página $pageNumber",
             contentScale = contentScale,
             placeholder = ColorPainter(Color(0xFF1A1A1A)),
@@ -1077,6 +1096,7 @@ private suspend fun loadPageBitmap(context: Context, pageUrl: String): Bitmap? {
         withContext(Dispatchers.IO) {
             val request = ImageRequest.Builder(context)
                 .data(pageUrl)
+                .setHeader("User-Agent", ApiClient.USER_AGENT)
                 .allowHardware(false)
                 .build()
             val result = context.imageLoader.execute(request)
