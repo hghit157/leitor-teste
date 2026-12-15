@@ -1,10 +1,13 @@
-// Backup próprio do app em JSON (formato .tachibk — ver TachibkImporter).
+// Backup do app: exporta em JSON próprio (ver TachibkImporter) e importa
+// dois formatos — o JSON próprio e o .tachibk REAL do Komikku (gzip +
+// protobuf, formato Mihon; ver RealTachibkImporter).
 //
 // A exportação guarda favoritos + progresso (último capítulo lido de
 // cada obra). A importação faz merge: o que já é favorito não é
 // duplicado, e o progresso importado só é gravado quando a obra entrou
 // (ou já estava) na biblioteca. Obras adultas são BLOQUEADAS na
-// importação e contadas em [ImportResult.blockedAdult] — nunca guardadas.
+// importação e contadas em [ImportResult.blockedAdult] — nunca guardadas
+// (só o JSON tem flag de adulto; o proto do Mihon não tem).
 package com.multifontes.leitor.teste.data.backup
 
 import com.multifontes.leitor.teste.data.api.WorkIdNormalizer
@@ -61,21 +64,99 @@ class BackupManager(private val repository: LibraryRepository) {
     }
 
     /**
-     * Importa um backup JSON: obras de MangaFlix, Manhastro e AnimeFire
-     * entram como favoritos + progresso (último capítulo lido); obras de
-     * outras fontes vão para `skipped`; obras adultas vão para
-     * `blockedAdult` e nunca são guardadas. Merge: obras que já são
-     * favoritas não são duplicadas (mas o progresso importado é gravado).
+     * Importa um backup a partir dos bytes do ficheiro, detetando o
+     * formato pelo conteúdo:
+     * - JSON do próprio app (começa por `{`): o formato que [exportBackup]
+     *   escreve — parseia com [TachibkImporter] e faz round-trip;
+     * - .tachibk real do Komikku (gzip + protobuf, formato Mihon):
+     *   parseia com [RealTachibkImporter] — as obras de MangaFlix e
+     *   Manhastro entram como favoritos + progresso (último capítulo
+     *   lido); as de outras fontes vão para `skipped`. O proto do Mihon
+     *   não tem flag de adulto, por isso `blockedAdult` é sempre 0
+     *   neste formato.
+     * - Qualquer outra coisa: erro claro, sem importar nada.
+     *
+     * Obras de MangaFlix, Manhastro e AnimeFire entram como favoritos +
+     * progresso (último capítulo lido); obras de outras fontes vão para
+     * `skipped`; obras adultas (só no JSON) vão para `blockedAdult` e
+     * nunca são guardadas. Merge: obras que já são favoritas não são
+     * duplicadas (mas o progresso importado é gravado).
      */
-    suspend fun importBackup(json: String): ImportResult {
-        val parsed = TachibkImporter.parse(json)
-        val backup = parsed.backup
-            ?: return ImportResult(0, 0, 0, listOf(parsed.error ?: "Backup inválido"))
+    suspend fun importBackup(bytes: ByteArray): ImportResult {
+        return when {
+            startsWithJson(bytes) -> {
+                // Tira um eventual BOM UTF-8: o parser JSON rejeita-o no início.
+                val parsed = TachibkImporter.parse(bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
+                val backup = parsed.backup
+                    ?: return ImportResult(0, 0, 0, listOf(parsed.error ?: "Backup inválido"))
+                importWorks(backup.works, initialSkipped = 0)
+            }
+            isGzip(bytes) -> {
+                val parsed = RealTachibkImporter.parse(bytes)
+                if (parsed.error != null) {
+                    return ImportResult(0, 0, 0, listOf(parsed.error))
+                }
+                importWorks(parsed.works.map { it.toWorkJson() }, initialSkipped = parsed.skipped.size)
+            }
+            else -> ImportResult(
+                0, 0, 0,
+                listOf("Ficheiro não reconhecido: não é um backup JSON do app nem um .tachibk (gzip+protobuf) do Komikku")
+            )
+        }
+    }
+
+    /** JSON do app: primeiro byte significativo é `{` (ignora BOM e espaços). */
+    private fun startsWithJson(bytes: ByteArray): Boolean {
+        var i = 0
+        // BOM UTF-8 (EF BB BF).
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            i = 3
+        }
+        while (i < bytes.size) {
+            val b = bytes[i]
+            // Espaço, \n, \r, \t.
+            if (b == 0x20.toByte() || b == 0x0A.toByte() || b == 0x0D.toByte() || b == 0x09.toByte()) {
+                i++
+                continue
+            }
+            return b == 0x7B.toByte() // '{'
+        }
+        return false
+    }
+
+    /** gzip: magic 0x1F 0x8B. */
+    private fun isGzip(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
+
+    /** Obra do backup real (.tachibk) convertida para o modelo da importação. */
+    private fun RealTachibkWork.toWorkJson(): TachibkWorkJson = TachibkWorkJson(
+        sourceId = sourceId,
+        source = when (sourceId) {
+            MANGAFLIX_SOURCE_ID -> "MANGAFLIX"
+            MANHASTRO_SOURCE_ID -> "MANHASTRO"
+            else -> ""
+        },
+        url = url,
+        title = title,
+        coverUrl = coverUrl,
+        totalChapters = totalChapters,
+        lastReadChapterNumber = lastReadChapter?.number,
+        lastReadChapterName = lastReadChapter?.name,
+        // O proto do Mihon não tem flag de adulto.
+        adult = false
+    )
+
+    /**
+     * Grava as obras do backup (de qualquer dos dois formatos) como
+     * favoritos + progresso. `initialSkipped` conta as obras que o
+     * parse já descartou (ex.: outras fontes no .tachibk real).
+     */
+    private suspend fun importWorks(items: List<TachibkWorkJson>, initialSkipped: Int): ImportResult {
         var imported = 0
-        var skipped = 0
+        var skipped = initialSkipped
         var blockedAdult = 0
         val errors = mutableListOf<String>()
-        for (item in backup.works) {
+        for (item in items) {
             if (item.adult) {
                 blockedAdult++
                 continue
