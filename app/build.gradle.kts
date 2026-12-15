@@ -14,8 +14,8 @@ android {
         applicationId = "com.multifontes.leitor.teste"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.3.4.1"
+        versionCode = 2
+        versionName = "1.3.4.2"
     }
 
     // Assinatura FIXA de debug (ver README): a keystore é a mesma do
