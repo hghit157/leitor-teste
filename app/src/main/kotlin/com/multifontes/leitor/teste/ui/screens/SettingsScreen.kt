@@ -61,7 +61,7 @@ import com.multifontes.leitor.teste.ui.viewmodel.SettingsViewModel
  * Ajustes (layout C): tema (Sistema/Escuro/Claro), cor de destaque
  * (Teal/Violeta/Rosa/Âmbar), preto absoluto, idioma (pt/en), layout do
  * leitor, direção de leitura, manter a tela ligada, backup
- * (exportar/importar .tachibk) e sobre (versão 1.3.4.1).
+ * (exportar/importar .tachibk) e sobre (versão 1.3.4.2).
  * O layout mostra "Downloads" com uso de disco — omitido: a onda de
  * downloads ainda não existe.
  */
@@ -96,12 +96,15 @@ fun SettingsScreen(
         contract = ActivityResultContracts.GetContent(),
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val json = runCatching {
+        // Bytes em bruto: o .tachibk real do Komikku é gzip binário e NÃO
+        // pode ser lido como texto (corrompe os bytes); o BackupManager
+        // deteta o formato pelo conteúdo (JSON próprio ou gzip+protobuf).
+        val bytes = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                input.readBytes().toString(Charsets.UTF_8)
+                input.readBytes()
             }
         }.getOrNull()
-        if (json != null) viewModel.importBackup(json)
+        if (bytes != null) viewModel.importBackup(bytes)
     }
 
     LaunchedEffect(backupMessage) {
@@ -317,7 +320,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Versão 1.3.4.1",
+                            text = "Versão 1.3.4.2",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
