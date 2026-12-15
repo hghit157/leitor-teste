@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -30,11 +31,15 @@ import com.multifontes.leitor.teste.data.settings.SettingsStore
 import com.multifontes.leitor.teste.ui.player.PlayerScreen
 import com.multifontes.leitor.teste.ui.screens.AnimeScreen
 import com.multifontes.leitor.teste.ui.screens.DetailsScreen
+import com.multifontes.leitor.teste.ui.screens.FeedScreen
 import com.multifontes.leitor.teste.ui.screens.HomeScreen
 import com.multifontes.leitor.teste.ui.screens.LibraryScreen
+import com.multifontes.leitor.teste.ui.screens.LibraryToolsScreen
 import com.multifontes.leitor.teste.ui.screens.ReaderScreen
+import com.multifontes.leitor.teste.ui.screens.RecentsScreen
 import com.multifontes.leitor.teste.ui.screens.SearchScreen
 import com.multifontes.leitor.teste.ui.screens.SettingsScreen
+import com.multifontes.leitor.teste.ui.screens.StatsScreen
 import com.multifontes.leitor.teste.ui.viewmodel.parseWorkKey
 import com.multifontes.leitor.teste.ui.viewmodel.placeholderWork
 import java.net.URLDecoder
@@ -45,8 +50,12 @@ object Routes {
     const val HOME = "home"
     const val SEARCH = "search"
     const val LIBRARY = "library"
+    const val FEED = "feed"
     const val ANIME = "anime"
     const val SETTINGS = "settings"
+    const val STATS = "stats"
+    const val RECENTS = "recents"
+    const val TOOLS = "library_tools"
     const val DETAILS = "details/{workKey}"
     const val READER = "reader/{workKey}/{chapterId}"
     const val PLAYER = "player/{workKey}/{episodeId}"
@@ -78,13 +87,16 @@ private val BOTTOM_TABS = listOf(
     BottomTab(Routes.HOME, "Início", Icons.Default.Home),
     BottomTab(Routes.SEARCH, "Buscar", Icons.Default.Search),
     BottomTab(Routes.LIBRARY, "Biblioteca", Icons.Default.LibraryBooks),
+    BottomTab(Routes.FEED, "Feed", Icons.Default.RssFeed),
     BottomTab(Routes.ANIME, "Anime", Icons.Default.PlayArrow),
     BottomTab(Routes.SETTINGS, "Ajustes", Icons.Default.Settings),
 )
 
 /**
- * Navegação do app: 5 abas na barra inferior (Início, Buscar,
- * Biblioteca, Anime, Ajustes) + Detalhes, Leitor e Player sem barra.
+ * Navegação do app: 6 abas na barra inferior (Início, Buscar,
+ * Biblioteca, Feed, Anime, Ajustes) + Detalhes, Leitor e Player sem
+ * barra; Estatísticas, Recentes e Ferramentas abrem a partir da
+ * Biblioteca, também sem barra.
  */
 @Composable
 fun NavGraph(
@@ -152,6 +164,47 @@ fun NavGraph(
                     onWorkClick = { workKey ->
                         navController.navigate(Routes.details(workKey))
                     },
+                    onStatsClick = { navController.navigate(Routes.STATS) },
+                    onRecentsClick = { navController.navigate(Routes.RECENTS) },
+                    onToolsClick = { navController.navigate(Routes.TOOLS) },
+                )
+            }
+            composable(Routes.FEED) {
+                FeedScreen(
+                    repository = repository,
+                    onWorkClick = { work ->
+                        navController.navigate(Routes.details(LibraryRepository.workKey(work)))
+                    },
+                )
+            }
+            composable(Routes.STATS) {
+                StatsScreen(
+                    repository = repository,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.RECENTS) {
+                RecentsScreen(
+                    repository = repository,
+                    onWorkClick = { workKey ->
+                        navController.navigate(Routes.details(workKey))
+                    },
+                    onChapterClick = { workKey, chapterId ->
+                        navController.navigate(Routes.reader(workKey, chapterId))
+                    },
+                    onEpisodeClick = { workKey, episodeId ->
+                        navController.navigate(Routes.player(workKey, episodeId))
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.TOOLS) {
+                LibraryToolsScreen(
+                    repository = repository,
+                    onWorkClick = { workKey ->
+                        navController.navigate(Routes.details(workKey))
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.ANIME) {
