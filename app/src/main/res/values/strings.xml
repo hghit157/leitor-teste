@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Otaku Life Teste</string>
+
+    <!-- Navegação -->
+    <string name="nav_home">Início</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_anime">Anime</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Comuns -->
+    <string name="action_back">Voltar</string>
+    <string name="action_retry">Tentar de novo</string>
+    <string name="action_close">Fechar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Salvar</string>
+    <string name="loading">Carregando…</string>
+</resources>

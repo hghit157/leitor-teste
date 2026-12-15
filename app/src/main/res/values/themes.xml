@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema da Activity (o visual do app vive no Compose — TesteTheme).
+         O tema da plataforma chega — o Compose desenha o resto. -->
+    <style name="Theme.LeitorTeste" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    </style>
+</resources>

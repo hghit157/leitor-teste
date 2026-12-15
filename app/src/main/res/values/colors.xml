@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fundo do ícone adaptativo: teal, para distinguir o app teste do
+         Otaku Life (que usa o fundo escuro #0D0D17 com a mesma imagem). -->
+    <color name="ic_launcher_background">#0F766E</color>
+</resources>
