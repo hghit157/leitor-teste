@@ -1,0 +1,694 @@
+package com.multifontes.leitor.teste.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.multifontes.leitor.teste.data.backup.BackupManager
+import com.multifontes.leitor.teste.data.repo.LibraryRepository
+import com.multifontes.leitor.teste.data.settings.Settings
+import com.multifontes.leitor.teste.data.settings.SettingsStore
+import com.multifontes.leitor.teste.ui.settings.Accent
+import com.multifontes.leitor.teste.ui.settings.AppLanguage
+import com.multifontes.leitor.teste.ui.settings.ReadingDirection
+import com.multifontes.leitor.teste.ui.settings.ReadingLayout
+import com.multifontes.leitor.teste.ui.settings.ThemeMode
+import com.multifontes.leitor.teste.db.FavoriteEntity
+import com.multifontes.leitor.teste.db.HistoryEntity
+import com.multifontes.leitor.teste.model.Chapter
+import com.multifontes.leitor.teste.model.Episode
+import com.multifontes.leitor.teste.model.SourceId
+import com.multifontes.leitor.teste.model.Work
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+
+/** Estado de uma lista vinda da rede: carregar, mostrar ou erro com retry. */
+sealed interface ListState<out T> {
+    data object Loading : ListState<Nothing>
+    data class Data<T>(val items: List<T>) : ListState<T>
+    data class Error(val message: String) : ListState<Nothing>
+}
+
+/** "FONTE:id" -> (fonte, id). */
+fun parseWorkKey(workKey: String): Pair<SourceId, String> {
+    val idx = workKey.indexOf(':')
+    if (idx < 0) return SourceId.MANGAFLIX to workKey
+    return SourceId.fromName(workKey.substring(0, idx)) to workKey.substring(idx + 1)
+}
+
+/** Obra mínima só com fonte+id, para o repositório buscar os detalhes. */
+fun placeholderWork(source: SourceId, id: String): Work = Work(
+    id = id,
+    source = source,
+    title = "",
+    coverUrl = null,
+    description = "",
+    genres = emptyList(),
+    status = "",
+    detailUrl = "",
+    extraInfo = "",
+)
+
+/** Mensagem curta de erro a partir de uma exceção. */
+fun errorMessage(e: Throwable): String =
+    e.message?.takeIf { it.isNotBlank() } ?: "Falha ao carregar. Verifique a conexão."
+
+// ---------------------------------------------------------------------------
+// Início
+// ---------------------------------------------------------------------------
+
+data class ContinueItem(
+    val work: Work,
+    val chapterNumber: Float,
+    val chapterTitle: String,
+    val progressFraction: Float?,
+)
+
+class HomeViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _popular = MutableStateFlow<ListState<Work>>(ListState.Loading)
+    val popular: StateFlow<ListState<Work>> = _popular.asStateFlow()
+
+    private val _latest = MutableStateFlow<ListState<Work>>(ListState.Loading)
+    val latest: StateFlow<ListState<Work>> = _latest.asStateFlow()
+
+    private val _continueReading = MutableStateFlow<List<ContinueItem>>(emptyList())
+    val continueReading: StateFlow<List<ContinueItem>> = _continueReading.asStateFlow()
+
+    init {
+        loadPopular()
+        loadLatest()
+        loadContinueReading()
+    }
+
+    fun loadPopular() {
+        viewModelScope.launch {
+            _popular.value = ListState.Loading
+            _popular.value = try {
+                ListState.Data(repository.popularManga(1))
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    fun loadLatest() {
+        viewModelScope.launch {
+            _latest.value = ListState.Loading
+            _latest.value = try {
+                ListState.Data(repository.latestManga(1))
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    /** Histórico recente resolvido para obra (título/capa), no máximo 5. */
+    fun loadContinueReading() {
+        viewModelScope.launch {
+            val history = try {
+                repository.historyFlow().first().take(5)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (history.isEmpty()) {
+                _continueReading.value = emptyList()
+                return@launch
+            }
+            val items = supervisorScope {
+                history.map { entry ->
+                    async {
+                        runCatching {
+                            val (source, id) = parseWorkKey(entry.workKey)
+                            val work = placeholderWork(source, id)
+                            val (full, _) = if (source == SourceId.ANIMEFIRE) {
+                                val (w, eps) = repository.animeDetails(work)
+                                w to eps.map { it.number }
+                            } else {
+                                val (w, chs) = repository.mangaDetails(work)
+                                w to chs.map { it.number }
+                            }
+                            val total = (full.totalChapters.takeIf { it > 0 }
+                                ?: 0).toFloat()
+                            val fraction = if (total > 0f) {
+                                (entry.chapterNumber / total).coerceIn(0f, 1f)
+                            } else {
+                                null
+                            }
+                            ContinueItem(
+                                work = full,
+                                chapterNumber = entry.chapterNumber,
+                                chapterTitle = entry.chapterTitle,
+                                progressFraction = fraction,
+                            )
+                        }.getOrNull()
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            _continueReading.value = items
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Buscar
+// ---------------------------------------------------------------------------
+
+enum class SearchTab { ALL, MANGA, ANIME }
+
+class SearchViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    private val _tab = MutableStateFlow(SearchTab.ALL)
+    val tab: StateFlow<SearchTab> = _tab.asStateFlow()
+
+    private val _results = MutableStateFlow<ListState<Work>>(ListState.Loading)
+    val results: StateFlow<ListState<Work>> = _results.asStateFlow()
+
+    /** Géneros presentes nos resultados (ordem alfabética, determinística). */
+    private val _genres = MutableStateFlow<List<String>>(emptyList())
+    val genres: StateFlow<List<String>> = _genres.asStateFlow()
+
+    private val _selectedGenre = MutableStateFlow<String?>(null)
+    val selectedGenre: StateFlow<String?> = _selectedGenre.asStateFlow()
+
+    init {
+        loadLatest()
+    }
+
+    fun setQuery(value: String) {
+        _query.value = value
+        _selectedGenre.value = null
+        if (value.isBlank()) {
+            loadLatest()
+        } else {
+            search(value)
+        }
+    }
+
+    fun setTab(tab: SearchTab) {
+        _tab.value = tab
+        _selectedGenre.value = null
+        val currentQuery = _query.value
+        if (currentQuery.isBlank()) loadLatest() else search(currentQuery)
+    }
+
+    fun setGenre(genre: String?) {
+        _selectedGenre.value = genre
+    }
+
+    fun retry() {
+        val currentQuery = _query.value
+        if (currentQuery.isBlank()) loadLatest() else search(currentQuery)
+    }
+
+    /** Sem texto: últimos lançamentos de mangá + anime. */
+    private fun loadLatest() {
+        viewModelScope.launch {
+            _results.value = ListState.Loading
+            _results.value = try {
+                val manga = async { repository.latestManga(1) }
+                val anime = async { repository.latestAnime(1) }
+                val combined = when (_tab.value) {
+                    SearchTab.MANGA -> manga.await()
+                    SearchTab.ANIME -> anime.await()
+                    SearchTab.ALL -> manga.await() + anime.await()
+                }
+                updateGenres(combined)
+                ListState.Data(combined)
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    private fun search(query: String) {
+        viewModelScope.launch {
+            _results.value = ListState.Loading
+            _results.value = try {
+                val manga = async { repository.searchManga(query, 1) }
+                val anime = async { repository.searchAnime(query, 1) }
+                val combined = when (_tab.value) {
+                    SearchTab.MANGA -> manga.await()
+                    SearchTab.ANIME -> anime.await()
+                    SearchTab.ALL -> manga.await() + anime.await()
+                }
+                updateGenres(combined)
+                ListState.Data(combined)
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    private fun updateGenres(works: List<Work>) {
+        _genres.value = works.flatMap { it.genres }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Biblioteca
+// ---------------------------------------------------------------------------
+
+data class LibraryStats(
+    val total: Int = 0,
+    val reading: Int = 0,
+    val completed: Int = 0,
+    val notStarted: Int = 0,
+    val animeCount: Int = 0,
+)
+
+enum class LibraryFilter { ALL, MANGA, ANIME }
+
+class LibraryViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    val favorites: StateFlow<List<FavoriteEntity>> =
+        repository.favoritesFlow()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val history: StateFlow<List<HistoryEntity>> =
+        repository.historyFlow()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _progressByWork = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val progressByWork: StateFlow<Map<String, Float>> = _progressByWork.asStateFlow()
+
+    /** Géneros resolvidos via detalhes (a entidade de favorito não os traz). */
+    private val _genresByWork = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val genresByWork: StateFlow<Map<String, List<String>>> = _genresByWork.asStateFlow()
+
+    private val _filter = MutableStateFlow(LibraryFilter.ALL)
+    val filter: StateFlow<LibraryFilter> = _filter.asStateFlow()
+
+    private val _selectedGenre = MutableStateFlow<String?>(null)
+    val selectedGenre: StateFlow<String?> = _selectedGenre.asStateFlow()
+
+    private val _showHistory = MutableStateFlow(false)
+    val showHistory: StateFlow<Boolean> = _showHistory.asStateFlow()
+
+    val stats: StateFlow<LibraryStats> = combine(favorites, _progressByWork) { favs, progress ->
+        var reading = 0
+        var completed = 0
+        var notStarted = 0
+        for (fav in favs) {
+            val last = progress[fav.workKey]
+            when {
+                last == null || last <= 0f -> notStarted++
+                fav.totalChapters > 0 && last >= fav.totalChapters -> completed++
+                else -> reading++
+            }
+        }
+        LibraryStats(
+            total = favs.size,
+            reading = reading,
+            completed = completed,
+            notStarted = notStarted,
+            animeCount = favs.count { it.isAnime },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryStats())
+
+    /** Géneros conhecidos, em ordem alfabética determinística. */
+    val allGenres: StateFlow<List<String>> = _genresByWork
+        .map { genresByWork -> genresByWork.values.flatten().distinct().sorted() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            favorites.collect { favs ->
+                refreshProgress(favs)
+                resolveGenres(favs)
+            }
+        }
+    }
+
+    fun setFilter(filter: LibraryFilter) {
+        _filter.value = filter
+    }
+
+    fun setGenre(genre: String?) {
+        _selectedGenre.value = genre
+    }
+
+    fun setShowHistory(show: Boolean) {
+        _showHistory.value = show
+    }
+
+    private suspend fun refreshProgress(favs: List<FavoriteEntity>) {
+        if (favs.isEmpty()) {
+            _progressByWork.value = emptyMap()
+            return
+        }
+        val map = supervisorScope {
+            favs.map { fav ->
+                async {
+                    val progress = runCatching {
+                        repository.getProgress(fav.workKey)?.lastRead
+                    }.getOrNull()
+                    fav.workKey to (progress ?: 0f)
+                }
+            }.awaitAll().toMap()
+        }
+        _progressByWork.value = map
+    }
+
+    /**
+     * Resolve os géneros dos favoritos mais recentes (no máximo 30) para
+     * os chips de género — a entidade de favorito não guarda géneros.
+     * Falhas de rede são ignoradas aqui; os chips aparecem à medida que
+     * os géneros são conhecidos.
+     */
+    private suspend fun resolveGenres(favs: List<FavoriteEntity>) {
+        val pending = favs.take(30).filter { it.workKey !in _genresByWork.value }
+        if (pending.isEmpty()) return
+        supervisorScope {
+            pending.map { fav ->
+                async {
+                    runCatching {
+                        val (source, id) = parseWorkKey(fav.workKey)
+                        val work = placeholderWork(source, id)
+                        val (full, _) = if (source == SourceId.ANIMEFIRE) {
+                            repository.animeDetails(work)
+                        } else {
+                            repository.mangaDetails(work)
+                        }
+                        fav.workKey to full.genres
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull().toMap().let { found ->
+                if (found.isNotEmpty()) {
+                    _genresByWork.value = _genresByWork.value + found
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Anime
+// ---------------------------------------------------------------------------
+
+class AnimeViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _popular = MutableStateFlow<ListState<Work>>(ListState.Loading)
+    val popular: StateFlow<ListState<Work>> = _popular.asStateFlow()
+
+    private val _latest = MutableStateFlow<ListState<Work>>(ListState.Loading)
+    val latest: StateFlow<ListState<Work>> = _latest.asStateFlow()
+
+    val animeFavorites: StateFlow<List<FavoriteEntity>> =
+        repository.animeFavoritesFlow()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _progressByWork = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val progressByWork: StateFlow<Map<String, Float>> = _progressByWork.asStateFlow()
+
+    init {
+        loadPopular()
+        loadLatest()
+        viewModelScope.launch {
+            animeFavorites.collect { favs ->
+                _progressByWork.value = supervisorScope {
+                    favs.map { fav ->
+                        async {
+                            val progress = runCatching {
+                                repository.getProgress(fav.workKey)?.lastRead
+                            }.getOrNull()
+                            fav.workKey to (progress ?: 0f)
+                        }
+                    }.awaitAll().toMap()
+                }
+            }
+        }
+    }
+
+    fun loadPopular() {
+        viewModelScope.launch {
+            _popular.value = ListState.Loading
+            _popular.value = try {
+                ListState.Data(repository.popularAnime(1))
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    fun loadLatest() {
+        viewModelScope.launch {
+            _latest.value = ListState.Loading
+            _latest.value = try {
+                ListState.Data(repository.latestAnime(1))
+            } catch (e: Exception) {
+                ListState.Error(errorMessage(e))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Detalhes
+// ---------------------------------------------------------------------------
+
+sealed interface DetailsState {
+    data object Loading : DetailsState
+    data class Manga(val work: Work, val chapters: List<Chapter>) : DetailsState
+    data class Anime(val work: Work, val episodes: List<Episode>) : DetailsState
+    data class Error(val message: String) : DetailsState
+    /** O repositório bloqueou conteúdo adulto. */
+    data object Blocked : DetailsState
+}
+
+class DetailsViewModel(private val repository: LibraryRepository) : ViewModel() {
+
+    private val _state = MutableStateFlow<DetailsState>(DetailsState.Loading)
+    val state: StateFlow<DetailsState> = _state.asStateFlow()
+
+    private val _isFavorite = MutableStateFlow(false)
+    val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
+
+    private val _progress = MutableStateFlow<Float?>(null)
+    val progress: StateFlow<Float?> = _progress.asStateFlow()
+
+    /** "Notificar" é só um toggle local — não há backend de notificações. */
+    private val _notifyEnabled = MutableStateFlow(false)
+    val notifyEnabled: StateFlow<Boolean> = _notifyEnabled.asStateFlow()
+
+    private var currentWorkKey: String = ""
+
+    fun load(workKey: String) {
+        currentWorkKey = workKey
+        viewModelScope.launch {
+            _state.value = DetailsState.Loading
+            _isFavorite.value = runCatching { repository.isFavorite(workKey) }.getOrDefault(false)
+            _progress.value = runCatching { repository.getProgress(workKey)?.lastRead }.getOrNull()
+            _state.value = try {
+                val (source, id) = parseWorkKey(workKey)
+                val work = placeholderWork(source, id)
+                if (source == SourceId.ANIMEFIRE) {
+                    val (full, episodes) = repository.animeDetails(work)
+                    DetailsState.Anime(full, episodes)
+                } else {
+                    val (full, chapters) = repository.mangaDetails(work)
+                    DetailsState.Manga(full, chapters)
+                }
+            } catch (e: Exception) {
+                if (e.message?.contains("adulto", ignoreCase = true) == true) {
+                    DetailsState.Blocked
+                } else {
+                    DetailsState.Error(errorMessage(e))
+                }
+            }
+        }
+    }
+
+    fun toggleFavorite() {
+        val currentState = _state.value
+        val work = when (currentState) {
+            is DetailsState.Manga -> currentState.work
+            is DetailsState.Anime -> currentState.work
+            else -> return
+        }
+        viewModelScope.launch {
+            val nowFavorite = runCatching { repository.toggleFavorite(work) }.getOrNull()
+            if (nowFavorite != null) _isFavorite.value = nowFavorite
+        }
+    }
+
+    fun toggleNotify() {
+        _notifyEnabled.value = !_notifyEnabled.value
+    }
+
+    /** Próximo capítulo/episódio não lido — nunca o já lido. */
+    fun nextUnreadChapter(): Chapter? {
+        val currentState = _state.value
+        if (currentState !is DetailsState.Manga) return null
+        val last = _progress.value ?: 0f
+        return currentState.chapters
+            .filter { it.number > last }
+            .minByOrNull { it.number }
+            ?: currentState.chapters.maxByOrNull { it.number }
+    }
+
+    fun nextUnreadEpisode(): Episode? {
+        val currentState = _state.value
+        if (currentState !is DetailsState.Anime) return null
+        val last = _progress.value ?: 0f
+        return currentState.episodes
+            .filter { it.number > last }
+            .minByOrNull { it.number }
+            ?: currentState.episodes.maxByOrNull { it.number }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Leitor
+// ---------------------------------------------------------------------------
+
+sealed interface ReaderState {
+    data object Loading : ReaderState
+    data class Ready(
+        val work: Work,
+        val chapters: List<Chapter>,
+        val chapter: Chapter,
+        val pages: List<String>,
+    ) : ReaderState
+    data class Error(val message: String) : ReaderState
+}
+
+class ReaderViewModel(
+    private val repository: LibraryRepository,
+    private val settingsStore: SettingsStore,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow<ReaderState>(ReaderState.Loading)
+    val state: StateFlow<ReaderState> = _state.asStateFlow()
+
+    val settings: StateFlow<Settings> = settingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Settings())
+
+    private var currentWorkKey: String = ""
+    private var currentChapterId: String = ""
+
+    fun load(workKey: String, chapterId: String) {
+        currentWorkKey = workKey
+        currentChapterId = chapterId
+        viewModelScope.launch {
+            _state.value = ReaderState.Loading
+            _state.value = try {
+                val (source, id) = parseWorkKey(workKey)
+                val work = placeholderWork(source, id)
+                val (full, chapters) = repository.mangaDetails(work)
+                val chapter = chapters.firstOrNull { it.id == chapterId }
+                    ?: chapters.firstOrNull()
+                    ?: throw IllegalStateException("Capítulo não encontrado")
+                val pages = repository.chapterPages(chapter)
+                repository.updateProgress(workKey, chapter.number)
+                repository.recordHistory(workKey, chapter.number, chapter.name)
+                ReaderState.Ready(full, chapters, chapter, pages)
+            } catch (e: Exception) {
+                ReaderState.Error(errorMessage(e))
+            }
+        }
+    }
+
+    fun openChapter(chapter: Chapter) {
+        load(currentWorkKey, chapter.id)
+    }
+
+    /** Guarda o progresso ao trocar de capítulo dentro do leitor. */
+    fun markChapterRead(chapter: Chapter) {
+        viewModelScope.launch {
+            runCatching {
+                repository.updateProgress(currentWorkKey, chapter.number)
+                repository.recordHistory(currentWorkKey, chapter.number, chapter.name)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ajustes
+// ---------------------------------------------------------------------------
+
+class SettingsViewModel(
+    private val repository: LibraryRepository,
+    private val settingsStore: SettingsStore,
+) : ViewModel() {
+
+    val settings: StateFlow<Settings> = settingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Settings())
+
+    private val _backupMessage = MutableStateFlow<String?>(null)
+    val backupMessage: StateFlow<String?> = _backupMessage.asStateFlow()
+
+    private fun launchUpdate(block: suspend () -> Unit) {
+        viewModelScope.launch { runCatching { block() } }
+    }
+
+    fun setThemeMode(mode: ThemeMode) = launchUpdate { settingsStore.updateThemeMode(mode.name) }
+    fun setAccent(accent: Accent) = launchUpdate { settingsStore.updateAccent(accent.name) }
+    fun setPureBlack(enabled: Boolean) = launchUpdate { settingsStore.updatePureBlack(enabled) }
+    fun setLanguage(language: AppLanguage) = launchUpdate { settingsStore.updateLanguage(language.code) }
+    fun setReadingLayout(layout: ReadingLayout) =
+        launchUpdate { settingsStore.updateReadingLayout(layout.name) }
+    fun setReadingDirection(direction: ReadingDirection) =
+        launchUpdate { settingsStore.updateReadingDirection(direction.name) }
+    fun setKeepScreenOn(enabled: Boolean) =
+        launchUpdate { settingsStore.updateKeepScreenOn(enabled) }
+
+    fun clearBackupMessage() {
+        _backupMessage.value = null
+    }
+
+    /** Exporta o backup (.tachibk) e devolve o JSON para gravar no ficheiro. */
+    fun exportBackup(onJson: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                val manager = BackupManager(repository)
+                manager.exportBackup()
+            }.onSuccess { json ->
+                onJson(json)
+                _backupMessage.value = "Backup exportado."
+            }.onFailure { e ->
+                _backupMessage.value = "Falha ao exportar: ${errorMessage(e)}"
+            }
+        }
+    }
+
+    /** Importa o JSON lido do ficheiro .tachibk. */
+    fun importBackup(json: String) {
+        viewModelScope.launch {
+            runCatching {
+                val manager = BackupManager(repository)
+                manager.importBackup(json)
+            }.onSuccess { result ->
+                val parts = buildList {
+                    if (result.imported > 0) add("${result.imported} importados")
+                    if (result.skipped > 0) add("${result.skipped} ignorados")
+                    if (result.blockedAdult > 0) add("${result.blockedAdult} adultos bloqueados")
+                    if (result.errors.isNotEmpty()) add("${result.errors.size} erros")
+                }
+                _backupMessage.value = if (parts.isEmpty()) {
+                    "Nada para importar."
+                } else {
+                    "Backup importado: ${parts.joinToString(", ")}."
+                }
+            }.onFailure { e ->
+                _backupMessage.value = "Falha ao importar: ${errorMessage(e)}"
+            }
+        }
+    }
+}
