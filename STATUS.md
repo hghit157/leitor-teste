@@ -1,12 +1,19 @@
 # STATUS — Otaku Life Teste 1.4.0
 
-## 1.4.0 — as 10 ideias no app teste (15/12/2026, local — NÃO publicado)
+## 1.4.0 — as 10 ideias no app teste (15/12/2026)
 
-Versão **1.4.0 / versionCode 4**. Integração final feita pelo agente
-de integração (bump, dependências, manifest, MainActivity, o último
-fio do atalho no leitor, esta secção, compile-check e auditoria).
-**Nada publicado no GitHub** — só código local; a publicação e o
-build no GitHub Actions ficam para o agente principal. O Compose só é
+Versão **1.4.0 / versionCode 4**. **PUBLICADO 15/12 ~14:11** (24
+commits, head `ebaffb5`, repo com 73 commits). **Build #71 FALHOU**
+(run 49611720721, head `ebaffb5`): 2 falhas — (1)
+`:app:mergeDebugNativeLibs`, `libc++_shared.so` duplicado (OpenCV
+4.12.0 e libmpv 0.5.1 trazem o mesmo); (2) `:app:compileDebugKotlin`,
+4 erros em `ReaderScreen.kt` (`LocalContext.current` dentro do
+`initializer` do ViewModel, falta o import de `WindowManager`, e o
+`when` do modo de leitura sem o ramo `AUTO`). **Fix aplicado
+localmente ~14:20** (`packaging.jniLibs.pickFirsts` para o
+`libc++_shared.so`, import do `WindowManager`, `appContext`
+fora do `initializer`, ramo `ReaderMode.AUTO -> layout`) e
+republicado a seguir — mesma versão 1.4.0/vc4. O Compose só é
 validado pelo Actions — ver "Verificação (e o que NÃO foi possível
 verificar)" no fim desta secção.
 
