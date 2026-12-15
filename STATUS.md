@@ -1,4 +1,46 @@
-# STATUS — Otaku Life Teste 1.3.4.2
+# STATUS — Otaku Life Teste 1.3.4.3
+
+## Estado atual (15/12/2026 ~12:50)
+
+- **TESTE DA 1.3.4.2 PELO MALAVIA 15/12 ~12:26: "Leitor ainda nn
+  funciona"** — o leitor continua sem carregar as páginas mesmo com o
+  `AsyncImage` + `Referer` da 1.3.4.2. Ele respondeu ~12:42: "Tela
+  preta" — sem a mensagem de erro, ou seja, o pedido fica carregando
+  sem dar erro (ou ele está na 1.3.4.1; a versão em Ajustes > Sobre
+  nunca foi confirmada).
+- **DIAGNÓSTICO NO NAVEGADOR (15/12 ~12:45, no IP dele):** as URLs
+  reais das páginas foram buscadas nas APIs e abertas no navegador.
+  Manhastro ("O Vilão Predestinado" Cap. 1, id 32556): a 1ª página
+  `https://albums.manhastro.net/t/dd7bb67029b90d418d9131983e1b323624b94125b975a2525c37f862084cac/img/manga_64e4ac4e9acd/capitulo-0001-99a086c88f/1.avif`
+  dá **404 Not Found (nginx)** no navegador, repetível — a URL que a
+  API devolve pode estar morta ou exigir cabeçalho. MangaFlix
+  ("Salvar o Mundo é uma Habilidade" Cap. 0): a 1ª imagem
+  `https://static.mangaflix.net/data/mangas/6951d09dfde8084d88b703e8/6b003a7fa37a3ac0b658993a/36cbc71986e3f6bf72b050233d2a821cc7042fcb.webp`
+  **carrega normal** no navegador (WebP 1672×941) — ou seja, no
+  MangaFlix o problema é no app, não na URL.
+- **DIAGNÓSTICO (revisão do código, 15/12 ~12:50):** o Otaku Life
+  carrega as MESMAS URLs de páginas (mesmo endpoint Manhastro
+  `/paginas/`, mesma montagem `{baseUrl}/{hash}/{ficheiro}`) com
+  `AsyncImage(model = pageUrl)` puro, sem cabeçalho nenhum — e
+  funciona no telemóvel dele. A 1.3.4.2 era a única versão com
+  `Referer` no pedido das páginas — suspeito, mas não provado: a
+  1.3.4.1 falhava SEM `Referer` (com o ZoomableAsyncImage). A 1.3.4.3
+  isola a variável: mesmo `AsyncImage` puro do Otaku Life, sem
+  `Referer`. O `User-Agent` não é suspeito: os dois apps usam o mesmo
+  Coil 2.7.0 com o mesmo loader por omissão, e as capas carregam nos
+  dois.
+- **FIX 1.3.4.3 PRONTO (local, NÃO publicado)** — versionCode 3,
+  versionName 1.3.4.3. `ReaderScreen.kt`: páginas carregam exatamente
+  como no Otaku Life (`AsyncImage(model = pageUrl)`, sem `Referer`,
+  sem pedido personalizado); `refererFor()` removido; erro por página
+  mostra o host da URL para diagnóstico; retry usa `key()` para
+  recarregar de verdade. `SettingsScreen.kt` mostra "Versão 1.3.4.3".
+  Ficheiros: `ReaderScreen.kt`, `SettingsScreen.kt`,
+  `app/build.gradle.kts`, `README.md`, `STATUS.md`. Falta: publicar
+  (navegador, 1 commit por pasta), acompanhar o build e entregar a
+  APK. Teste pedido: os mesmos capítulos (Cap. 0 de "Salvar o Mundo
+  é uma Habilidade" + Cap. 1 de "O Vilão Predestinado"); se falhar de
+  novo, o erro mostra o host — anotar o que aparece.
 
 ## Estado atual (15/12/2026 ~10:15)
 
