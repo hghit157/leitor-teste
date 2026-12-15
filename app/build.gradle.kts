@@ -14,8 +14,8 @@ android {
         applicationId = "com.multifontes.leitor.teste"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.3.4.3"
+        versionCode = 4
+        versionName = "1.4.0"
     }
 
     // Assinatura FIXA de debug (ver README): a keystore é a mesma do
@@ -109,6 +109,29 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
     implementation("androidx.media3:media3-ui:1.6.1")
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
+
+    // 1.4.0 — 9 dependências novas (todas com minCompileSdk=1 no AAR
+    // real, verificadas na onda 1; cabem no compileSdk 35):
+    // Palette 1.0.0 — cor de destaque da capa (tema pela capa, função 10b).
+    implementation("androidx.palette:palette:1.0.0")
+    // ML Kit OCR no aparelho (função 1): latim base + japonês, coreano e
+    // chinês (os textos de mangá/manhwa usam estes scripts).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    // ML Kit Translate no aparelho (função 1): modelos só via Play
+    // Services, não dá para embutir no APK.
+    implementation("com.google.mlkit:translate:17.0.3")
+    // ONNX Runtime Android (função 1): detetor de balões de fala.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // OpenCV 4.12.0 (função 2): upscaling Lanczos4 + denoise no leitor.
+    // ~+110 MB no APK universal — aceite pelo usuário ("pode tacar");
+    // sem restrição de ABIs.
+    implementation("org.opencv:opencv:4.12.0")
+    // NanoHTTPD 2.3.1 (função 9): servidor OPDS local. ATENÇÃO: a
+    // 2.3.2 NÃO EXISTE no Maven Central — usar a 2.3.1.
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
