@@ -14,12 +14,13 @@ android {
         applicationId = "com.multifontes.leitor.teste"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.1"
+        versionCode = 6
+        versionName = "1.4.2"
     }
 
     // 1.4.1: só arm64-v8a — o APK universal da 1.4.0 (~520 MB) não
     // baixa no telemóvel do usuário; o Edge 30 Pro é arm64-v8a.
+    // 1.4.2 mantém o split (mesmo motivo).
     splits {
         abi {
             isEnable = true
