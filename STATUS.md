@@ -1,7 +1,32 @@
-# STATUS — Otaku Life Teste 1.3.4.1
+# STATUS — Otaku Life Teste 1.3.4.2
 
-## Estado atual (15/12/2026 ~12:55)
+## Estado atual (15/12/2026 ~10:15)
 
+- **APK 1.3.4.1 ENTREGUE 15/12 ~09:10** (ver abaixo) e **TESTADA PELO
+  MALAVIA 15/12 ~09:52 (vídeo de 74 s)**: Início (MangaFlix), Buscar
+  Anime (AnimeFire), Buscar Mangá (géneros + últimos lançamentos
+  Manhastro), Detalhes, Ajustes e Biblioteca/Histórico funcionam.
+  **2 bugs confirmados no vídeo:**
+  1. **Leitor com páginas PRETAS (crítico)** — "Salvar o Mundo é uma
+     Habilidade" Caps. 0, 0.1 e 1 e "O Vilão Predestinado" (Manhastro)
+     Cap. 1: mostra "Página 1 de 74/19/15/17" e a barra inferior, mas
+     a área das páginas fica preta com um spinner que nunca resolve.
+     As capas carregam no mesmo app e o Otaku Life renderiza as
+     mesmas URLs com `AsyncImage` simples — o suspeito principal é o
+     `ZoomableAsyncImage` do Telephoto; hipótese secundária é o CDN
+     das páginas exigir `Referer`.
+  2. **Importar .tachibk real do Komikku falha** — toast "Backup
+     importado: erros." e Biblioteca a 0 obras: o app só lia o seu
+     próprio JSON; o .tachibk real é gzip+protobuf (formato Mihon).
+- **FIX 1.3.4.2 PRONTO (local, NÃO publicado)** — versionCode 2,
+  versionName 1.3.4.2. Leitor: `ZoomableAsyncImage` → `AsyncImage`
+  (Coil 2) com `Referer` por fonte + zoom por toque duplo (1x ↔ 2x,
+  como no Otaku Life) + erro visível por página com retry. Import:
+  deteção de formato pelo conteúdo (JSON próprio ou gzip+protobuf
+  real) com parser manual do formato wire — verificado no backup
+  real do usuário (2.664 obras: 261 importadas, 2.403 ignoradas).
+  Detalhe na secção "1.3.4.2: teste da 1.3.4.1 e fix" abaixo. O agente
+  principal publica os ficheiros alterados e acompanha o build.
 - **PUBLICADO 15/12 ~08:05**: repo `hghit157/leitor-teste`, 24 commits,
   head `1c7cc7d`.
 - **Build #22 FALHOU** (run 49535402002, 1m48s) em
@@ -36,7 +61,8 @@
   `com.multifontes.leitor.teste`, versionCode 1, app "Otaku Life
   Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
   minSdk 26 / targetSdk 35. Instala ao lado do Otaku Life sem
-  sobrescrever. Aguardando o teste do Malavia no celular.
+  sobrescrever. Testado pelo Malavia 15/12 ~09:52 (ver secção
+  "1.3.4.2" — 2 bugs: leitor preto e import .tachibk).
 - **Scaffold PRONTO** (feito pelo agente principal): Gradle, manifest,
   MainActivity (placeholder, depois substituído), tema (teal), recursos,
   ícone, workflow do GitHub Actions, keystore de debug fixa, README.
@@ -308,6 +334,114 @@ sem o import correspondente, nem chamadas a
 `updateReadingLayout`. **Nota**: o compile-check local não
 cobre Compose — estes 18 erros só aparecem no GitHub Actions;
 a validação real é o próximo build após a publicação.
+
+## 1.3.4.2: teste da 1.3.4.1 e fix (15/12/2026 ~10:15, local — NÃO publicado)
+
+**Teste do Malavia (vídeo de 74 s, 15/12 ~09:52):** o app abre e
+Início/MangaFlix, Buscar Anime (AnimeFire), Buscar Mangá (Manhastro),
+Detalhes, Ajustes e Biblioteca/Histórico funcionam. Dois bugs:
+
+**Bug 1 — Leitor: páginas pretas (CRÍTICO).** Em todas as tentativas
+o leitor abre, mostra "Página 1 de 74/19/15/17" e a barra inferior,
+mas a área das páginas fica PRETA com um spinner que nunca resolve:
+"Salvar o Mundo é uma Habilidade" Caps. 0, 0.1 e 1; "O Vilão
+Predestinado" (Manhastro) Cap. 1. As URLs chegam (o leitor sabe que
+são 74 páginas) e as CAPAS carregam no mesmo app (AsyncImage/Coil 2
+funciona com estes CDNs). O Otaku Life renderiza as mesmas URLs com
+`AsyncImage` simples, sem headers — por isso o suspeito principal é
+o `ZoomableAsyncImage` do Telephoto; hipótese secundária é o CDN das
+páginas exigir `Referer`. Fix (cobre as duas hipóteses):
+`ui/screens/ReaderScreen.kt` — `ZoomableAsyncImage` →
+`AsyncImage` (Coil 2) com `ImageRequest` que envia `Referer` por
+fonte (MangaFlix → `https://mangaflix.net/`, Manhastro →
+`https://manhastro.net/`; AnimeFire não chega ao leitor). Zoom
+mantido, mas com o padrão do Otaku Life (toque duplo alterna 1x ↔ 2x
+via `graphicsLayer` + `detectTapGestures`) em vez do modifier
+`zoomable()` do Telephoto — o mais seguro, porque é o padrão já
+provado nas mesmas URLs e o Telephoto é precisamente o que falhou;
+sem pinch e sem pan quando ampliado (limitação igual à do Otaku
+Life). Erro visível POR PÁGINA: se a imagem falhar, mostra "Não foi
+possível carregar a página — tocar para tentar de novo" (tocar
+recarrega essa página) em vez de preto eterno; placeholder escuro
+`ColorPainter(0xFF1A1A1A)` como no Otaku Life. `ContentScale.FillWidth`
+no vertical e `Fit` no paginado, como antes. Imports do
+`ZoomableAsyncImage`/`rememberZoomableImageState` removidos. As
+dependências do Telephoto ficam no `build.gradle.kts` (nada mais as
+usa, mas remover é limpeza, não fix — ficam para já).
+
+**Bug 2 — Importar .tachibk real falha.** Depois de importar um
+backup nas Ajustes, toast "Backup importado: erros." e Biblioteca a
+0 obras. Causa: o app só lia o seu PRÓPRIO formato JSON
+(`TachibkImporter.kt`); o .tachibk real do Komikku é gzip+protobuf
+(formato Mihon) e o parse falhava. Fix:
+- `data/backup/RealTachibkImporter.kt` (NOVO) — port do parser do
+  Otaku Life (`leitor-manga/.../data/backup/TachibkImporter.kt`),
+  parser manual do formato wire do protobuf, zero dependências
+  novas (só `java.util.zip`). NÃO foi usado
+  kotlinx-serialization-protobuf: o parser do Otaku Life já estava
+  verificado neste backup exacto, e o manual evita uma dependência
+  nova e o risco de errar um número de campo do schema. Campos
+  verificados com Python no backup real
+  `~/workspace/tmp-drive/komikku_2026-09-27.tachibk` antes de
+  escrever: topo 1 = obra, 2 = categoria (sub 1 = nome, 3 = id);
+  obra 1 = fonte, 2 = url, 3 = título, 9 = capa, 16 = capítulo,
+  17 = categoria, 104 = histórico; capítulo 1 = url, 2 = nome,
+  4 = lido (só quando true), 9 = número (fixed32 float). Só
+  MangaFlix e Manhastro são importáveis neste app; o proto do Mihon
+  não tem flag de adulto, por isso `blockedAdult` é sempre 0 no
+  formato real (documentado no código).
+- `data/backup/BackupManager.kt` — `importBackup(json: String)` →
+  `importBackup(bytes: ByteArray)`, com deteção de formato pelo
+  conteúdo: `{` (ignora BOM e espaços) → JSON próprio (round-trip
+  mantido); magic gzip `0x1F 0x8B` → .tachibk real; outro →
+  erro claro ("Ficheiro não reconhecido: não é um backup JSON do
+  app nem um .tachibk (gzip+protobuf) do Komikku"). O ciclo de
+  importação foi extraído para `importWorks()` e é partilhado pelos
+  dois formatos (obras reais convertidas para `TachibkWorkJson`).
+- `ui/viewmodel/ViewModels.kt` — `importBackup(bytes: ByteArray)`;
+  o toast mantém o formato ("X importados, Y ignorados, Z erros").
+- `ui/screens/SettingsScreen.kt` — o import passa os bytes em bruto
+  (ler gzip como texto corrompia os bytes — era a causa do "1 erros");
+  texto da versão → 1.3.4.2.
+- `app/build.gradle.kts` — versionName 1.3.4.2, versionCode 2.
+  `MainActivity.kt` (comentário), `README.md` (título) e esta secção
+  atualizados para 1.3.4.2.
+
+**Verificação do fix (local, 15/12 ~10:10):**
+- Schema do .tachibk confirmado com Python no backup real: 2.664
+  obras, 5 categorias (bora, finalizados, lendo, funfa, funfa2),
+  295.989 capítulos, 113.051 lidos; MangaFlix 187 obras, Manhastro
+  74; URL Manhastro `/manga/24538` (o normalizador já a trata).
+- `RealTachibkImporter.parse()` corrido em JVM contra o backup
+  real: error=null, totalEntries=2664, works=261, skipped=2403,
+  MangaFlix=187, Manhastro=74, categorias certas, primeira obra
+  MangaFlix "Lightning Degree" com último lido 217.0.
+- Import end-to-end (fake DAO em memória + `BackupManager` real):
+  REAL imported=261 skipped=2403 blockedAdult=0 errors=0; JSON
+  round-trip imported=261 errors=0; ficheiro inválido → 1 erro
+  claro; JSON com BOM UTF-8 → imported=261 (o BOM partia o parse
+  JSON — corrigido com `removePrefix("\uFEFF")`).
+- Compile-check com kotlinc 2.4.21 (jars reais + plugin de
+  serialization + stubs Room): EXIT=0, 0 erros, para
+  `BackupManager` + `TachibkImporter` + `RealTachibkImporter` +
+  `LibraryRepository` + APIs + modelos + db. O leitor (Compose)
+  NÃO foi compilado localmente — imports e assinaturas revistos à
+  mão; a validação real é o GitHub Actions.
+- Auditoria dos 3 padrões: `const val` só literais; sem smart cast
+  em propriedade delegada (`by`); sem overloads com a mesma
+  assinatura JVM (`importBackup` foi SUBSTITUÍDO, não sobrecarregado).
+
+**Ficheiros para o agente principal publicar** (repo
+`hghit157/leitor-teste`, um commit por pasta):
+- `app/build.gradle.kts` (versão 1.3.4.2)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/backup/RealTachibkImporter.kt` (NOVO)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/backup/BackupManager.kt`
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/ReaderScreen.kt`
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/SettingsScreen.kt`
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/viewmodel/ViewModels.kt`
+- `app/src/main/kotlin/com/multifontes/leitor/teste/MainActivity.kt` (só comentário)
+- `README.md` (só título)
+- `STATUS.md` (esta secção)
 
 ## Verificação (e o que NÃO foi possível verificar)
 
