@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,10 +55,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.data.settings.SettingsStore
-import com.multifontes.leitor.teste.model.SourceId
 import com.multifontes.leitor.teste.ui.settings.ReadingDirection
 import com.multifontes.leitor.teste.ui.settings.ReadingLayout
 import com.multifontes.leitor.teste.ui.settings.readingDirectionEnum
@@ -78,11 +76,16 @@ import kotlinx.coroutines.launch
  * capítulo dentro do leitor, progresso guardado no repositório e
  * número do capítulo sem ".0" (ex. "Cap. 457").
  *
- * As páginas usam [AsyncImage] simples (Coil 2), como no Otaku Life —
- * o ZoomableAsyncImage do Telephoto não renderizava as páginas nesta
- * configuração (área preta com spinner eterno, 1.3.4.1).
- * O pedido de cada página leva o `Referer` do site da fonte, caso o CDN
- * das imagens o exija. O zoom é o do Otaku Life: toque duplo alterna
+ * As páginas usam [AsyncImage] simples (Coil 2), exatamente como no
+ * Otaku Life — sem cabeçalhos extra, sem pedido personalizado.
+ * O ZoomableAsyncImage do Telephoto não renderizava as páginas nesta
+ * configuração (área preta com spinner eterno, 1.3.4.1) e a 1.3.4.2
+ * juntou um `Referer` por fonte ao pedido — mas o Otaku Life carrega
+ * as MESMAS URLs sem `Referer` nenhum e funciona no telemóvel dele.
+ * O `Referer` era a única diferença entre os dois carregamentos, por
+ * isso a 1.3.4.3 volta ao carregamento igual ao do Otaku Life: só a URL.
+ * Se uma página falhar, o erro mostra o host da URL (diagnóstico) e
+ * tocar tenta de novo. O zoom é o do Otaku Life: toque duplo alterna
  * 1x ↔ 2x (sem pinch, sem pan quando ampliado).
  */
 @Composable
@@ -126,7 +129,6 @@ fun ReaderScreen(
         )
         is ReaderState.Ready -> ReaderContent(
             workTitle = currentState.work.title,
-            source = currentState.work.source,
             chapters = currentState.chapters,
             chapter = currentState.chapter,
             pages = currentState.pages,
@@ -142,7 +144,6 @@ fun ReaderScreen(
 @Composable
 private fun ReaderContent(
     workTitle: String,
-    source: SourceId,
     chapters: List<Chapter>,
     chapter: Chapter,
     pages: List<String>,
@@ -210,7 +211,6 @@ private fun ReaderContent(
             } else if (layout == ReadingLayout.PAGED) {
                 PagedReader(
                     pages = pages,
-                    source = source,
                     direction = direction,
                     pagerState = pagerState,
                     onPageChange = { pageIndex = it },
@@ -218,7 +218,6 @@ private fun ReaderContent(
             } else {
                 VerticalReader(
                     pages = pages,
-                    source = source,
                     onPageChange = { pageIndex = it },
                 )
             }
@@ -329,7 +328,6 @@ private fun ReaderContent(
 @Composable
 private fun VerticalReader(
     pages: List<String>,
-    source: SourceId,
     onPageChange: (Int) -> Unit,
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -342,7 +340,6 @@ private fun VerticalReader(
                 pageUrl = url,
                 pageNumber = index + 1,
                 contentScale = ContentScale.FillWidth,
-                referer = refererFor(source),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -352,7 +349,6 @@ private fun VerticalReader(
 @Composable
 private fun PagedReader(
     pages: List<String>,
-    source: SourceId,
     direction: ReadingDirection,
     pagerState: androidx.compose.foundation.pager.PagerState,
     onPageChange: (Int) -> Unit,
@@ -369,47 +365,30 @@ private fun PagedReader(
             pageUrl = pages[page],
             pageNumber = page + 1,
             contentScale = ContentScale.Fit,
-            referer = refererFor(source),
             modifier = Modifier.fillMaxSize(),
         )
     }
 }
 
 /**
- * `Referer` enviado no pedido de cada página, por fonte — alguns CDNs
- * de imagens recusam o pedido sem ele. Bases iguais às das APIs
- * (MangaFlixApi.siteUrl / ManhastroApi.siteUrl). O leitor só abre
- * mangá/manhwa (AnimeFire nunca chega aqui), por isso null nessa fonte.
- */
-private fun refererFor(source: SourceId): String? = when (source) {
-    SourceId.MANGAFLIX -> "https://mangaflix.net/"
-    SourceId.MANHASTRO -> "https://manhastro.net/"
-    SourceId.ANIMEFIRE -> null
-}
-
-/**
- * Uma página do capítulo: [AsyncImage] simples (Coil 2) com o `Referer`
- * da fonte, placeholder escuro como no Otaku Life e zoom por toque
- * duplo (1x ↔ 2x, sem pinch). Se a imagem falhar, mostra o erro no
- * lugar da página — tocar tenta de novo — em vez de preto eterno.
+ * Uma página do capítulo: [AsyncImage] simples (Coil 2) com só a URL,
+ * igual ao Otaku Life — sem `Referer`, sem pedido personalizado.
+ * Placeholder escuro como no Otaku Life e zoom por toque duplo
+ * (1x ↔ 2x, sem pinch). Se a imagem falhar, mostra o erro no lugar
+ * da página, com o host da URL para diagnóstico — tocar tenta de novo.
  */
 @Composable
 private fun PageImage(
     pageUrl: String,
     pageNumber: Int,
     contentScale: ContentScale,
-    referer: String?,
     modifier: Modifier = Modifier,
 ) {
     var zoomed by remember(pageUrl) { mutableStateOf(false) }
     var failed by remember(pageUrl) { mutableStateOf(false) }
     var retryKey by remember(pageUrl) { mutableIntStateOf(0) }
-    val context = LocalContext.current
-    val request = remember(pageUrl, retryKey) {
-        ImageRequest.Builder(context)
-            .data(pageUrl)
-            .apply { if (referer != null) addHeader("Referer", referer) }
-            .build()
+    val host = remember(pageUrl) {
+        runCatching { java.net.URI(pageUrl).host }.getOrNull()
     }
 
     if (failed) {
@@ -421,29 +400,35 @@ private fun PageImage(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Não foi possível carregar a página — tocar para tentar de novo",
+                text = "Não foi possível carregar a página $pageNumber" +
+                    (host?.let { " ($it)" } ?: "") +
+                    " — tocar para tentar de novo",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(24.dp),
             )
         }
     } else {
-        AsyncImage(
-            model = request,
-            contentDescription = "Página $pageNumber",
-            contentScale = contentScale,
-            placeholder = ColorPainter(Color(0xFF1A1A1A)),
-            error = ColorPainter(Color(0xFF1A1A1A)),
-            onError = { failed = true },
-            modifier = modifier
-                .graphicsLayer {
-                    val scale = if (zoomed) 2f else 1f
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { zoomed = !zoomed })
-                },
-        )
+        // key() faz o retry recarregar de verdade: sem ele, tocar para
+        // tentar de novo não mudaria nada, porque o model é a mesma URL.
+        key(pageUrl, retryKey) {
+            AsyncImage(
+                model = pageUrl,
+                contentDescription = "Página $pageNumber",
+                contentScale = contentScale,
+                placeholder = ColorPainter(Color(0xFF1A1A1A)),
+                error = ColorPainter(Color(0xFF1A1A1A)),
+                onError = { failed = true },
+                modifier = modifier
+                    .graphicsLayer {
+                        val scale = if (zoomed) 2f else 1f
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { zoomed = !zoomed })
+                    },
+            )
+        }
     }
 }

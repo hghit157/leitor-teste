@@ -61,7 +61,7 @@ import com.multifontes.leitor.teste.ui.viewmodel.SettingsViewModel
  * Ajustes (layout C): tema (Sistema/Escuro/Claro), cor de destaque
  * (Teal/Violeta/Rosa/Âmbar), preto absoluto, idioma (pt/en), layout do
  * leitor, direção de leitura, manter a tela ligada, backup
- * (exportar/importar .tachibk) e sobre (versão 1.3.4.2).
+ * (exportar/importar .tachibk) e sobre (versão 1.3.4.3).
  * O layout mostra "Downloads" com uso de disco — omitido: a onda de
  * downloads ainda não existe.
  */
@@ -320,7 +320,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Versão 1.3.4.2",
+                            text = "Versão 1.3.4.3",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
