@@ -2,6 +2,7 @@ package com.multifontes.leitor.teste.ui.screens
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -150,8 +151,9 @@ fun ReaderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val appContext = LocalContext.current.applicationContext
     val factory = viewModelFactory {
-        initializer { ReaderViewModel(repository, settingsStore, LocalContext.current.applicationContext) }
+        initializer { ReaderViewModel(repository, settingsStore, appContext) }
     }
     val viewModel: ReaderViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -310,7 +312,7 @@ private fun ReaderContent(
     val effectiveLayout: ReadingLayout = when (effectiveMode) {
         ReaderMode.PAGED -> ReadingLayout.PAGED
         ReaderMode.VERTICAL, ReaderMode.WEBTOON -> ReadingLayout.VERTICAL
-        null -> layout
+        ReaderMode.AUTO, null -> layout
     }
 
     // Detecção de webtoon pela primeira página (só quando está em Auto).
