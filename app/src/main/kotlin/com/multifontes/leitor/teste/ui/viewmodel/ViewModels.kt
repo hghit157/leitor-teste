@@ -643,7 +643,7 @@ class SettingsViewModel(
     fun setPureBlack(enabled: Boolean) = launchUpdate { settingsStore.updatePureBlack(enabled) }
     fun setLanguage(language: AppLanguage) = launchUpdate { settingsStore.updateLanguage(language.code) }
     fun setReadingLayout(layout: ReadingLayout) =
-        launchUpdate { settingsStore.updateReadingLayout(layout.name) }
+        launchUpdate { settingsStore.updateReaderLayout(layout.name) }
     fun setReadingDirection(direction: ReadingDirection) =
         launchUpdate { settingsStore.updateReadingDirection(direction.name) }
     fun setKeepScreenOn(enabled: Boolean) =
