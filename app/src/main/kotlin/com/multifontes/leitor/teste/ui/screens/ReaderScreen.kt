@@ -62,7 +62,7 @@ import com.multifontes.leitor.teste.ui.viewmodel.ReaderState
 import com.multifontes.leitor.teste.ui.viewmodel.ReaderViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableState
 
 /**
