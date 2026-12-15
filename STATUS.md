@@ -63,6 +63,19 @@
   minSdk 26 / targetSdk 35. Instala ao lado do Otaku Life sem
   sobrescrever. Testado pelo Malavia 15/12 ~09:52 (ver secção
   "1.3.4.2" — 2 bugs: leitor preto e import .tachibk).
+- **FIX DA 1.3.4.2 PUBLICADO 15/12 ~10:03** (6 commits, head `8da0d05`,
+  repo com 43 commits). **Build #41 PASSOU** (run 49559112247, head
+  `8da0d05`). **APK 1.3.4.2 ENTREGUE 15/12 ~10:13**:
+  `~/workspace/leitor-teste-1.3.4.2.apk`, 123.896.680 bytes
+  (~124 MB), md5 `0171cff5c8cf81438b67451a1f2defae`, pacote
+  `com.multifontes.leitor.teste`, versionCode 2, app "Otaku Life
+  Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+  minSdk 26 / targetSdk 35. Instala por cima da 1.3.4.1 (mesma
+  assinatura). Zoom no leitor agora é toque duplo 1x↔2x (padrão do
+  Otaku Life, sem pinch). Teste pedido: Cap. 0 de "Salvar o Mundo é
+  uma Habilidade" + Cap. 1 de "O Vilão Predestinado" (páginas têm de
+  aparecer) e importar o mesmo `komikku_2026-09-27.tachibk` (261
+  importados, Biblioteca deixa de estar a 0).
 - **Scaffold PRONTO** (feito pelo agente principal): Gradle, manifest,
   MainActivity (placeholder, depois substituído), tema (teal), recursos,
   ícone, workflow do GitHub Actions, keystore de debug fixa, README.
