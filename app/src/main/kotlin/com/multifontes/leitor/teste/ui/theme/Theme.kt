@@ -7,13 +7,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.multifontes.leitor.teste.ui.settings.Accent
+import com.multifontes.leitor.teste.ui.theme.Accent as AccentColor
 
 /** Cor primária de cada destaque dos Ajustes. */
 fun accentColor(accent: Accent): Color = when (accent) {
     Accent.TEAL -> Primary
     Accent.VIOLET -> Secondary
     Accent.PINK -> Color(0xFFEC4899)
-    Accent.AMBER -> Accent
+    Accent.AMBER -> AccentColor
 }
 
 /** Cor do texto/ícone sobre a cor de destaque (âmbar precisa de texto escuro). */
@@ -26,7 +27,7 @@ private fun darkScheme(accent: Accent = Accent.TEAL) = darkColorScheme(
     primaryContainer = accentColor(accent).copy(alpha = 0.6f),
     secondary = Secondary,
     onSecondary = OnPrimary,
-    tertiary = Accent,
+    tertiary = AccentColor,
     background = Background,
     onBackground = OnBackground,
     surface = Surface,
@@ -49,7 +50,7 @@ private fun lightScheme(accent: Accent = Accent.TEAL) = lightColorScheme(
     primaryContainer = accentColor(accent).copy(alpha = 0.6f),
     secondary = Secondary,
     onSecondary = OnPrimary,
-    tertiary = Accent,
+    tertiary = AccentColor,
     background = LightBackground,
     onBackground = LightOnBackground,
     surface = LightSurface,
