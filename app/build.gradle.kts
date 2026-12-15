@@ -1,0 +1,113 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+android {
+    namespace = "com.multifontes.leitor.teste"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.multifontes.leitor.teste"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.3.4.1"
+    }
+
+    // Assinatura FIXA de debug (ver README): a keystore é a mesma do
+    // Otaku Life (debug.keystore.b64 no repositório; chave de debug
+    // pública, sem identidade real). Sem isto cada build no Actions
+    // gerava uma chave nova e a APK não atualizava por cima da anterior.
+    // NÃO usar create("debug") — o AGP já cria esse SigningConfig.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.navigation:navigation-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+
+    // Rota B (pesquisa em research-libraries.md):
+    // Coil 3.6.3 — 3.7.0 exige Kotlin 2.5.0 + compileSdk 37, fora desta
+    // base; 3.6.3 é a versão que o Mihon usa (libs.versions.toml).
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    // Telephoto 0.19.0 — zoom/pan no leitor (zoomable + ZoomableAsyncImage p/ Coil 3).
+    implementation("me.saket.telephoto:zoomable:0.19.0")
+    implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
+    // Lottie 6.7.1 — animações (loadings, empty states).
+    implementation("com.airbnb.android:lottie-compose:6.7.1")
+    // DataStore — preferências/ajustes (substituto do SharedPreferences).
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("androidx.room:room-runtime:2.7.1")
+    implementation("androidx.room:room-ktx:2.7.1")
+    ksp("androidx.room:room-compiler:2.7.1")
+
+    // Player: Media3 1.6.1 (mesma versão provada no Otaku Life) +
+    // libmpv 1.4.0 (midasvo, Maven Central, min API 26, GPL-3.0 — é o
+    // que leva o APK universal aos 100–150 MB; o repo é público, por
+    // isso a obrigação GPL de oferecer o código fica satisfeita).
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
+    implementation("androidx.media3:media3-ui:1.6.1")
+    implementation("io.github.midasvo:libmpv:1.4.0")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// PENDENTE (onda de downloads — verificar antes de adicionar):
+// - Fetch 3.5.3 (com.github.tonyofrancis.Fetch:fetch2, via JitPack):
+//   o 3.5.x exige compileSdk 36+; esta base usa 35. Ou sobe-se o
+//   compileSdk, ou usa-se uma versão anterior. Não adivinhar a versão.
+// - WorkManager (androidx.work:work-runtime-ktx): confirmar a versão
+//   estável atual antes de declarar.
