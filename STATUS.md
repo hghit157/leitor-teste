@@ -25,7 +25,18 @@
   **FIX DO #32 (local, NÃO publicado)**: `import
   androidx.compose.foundation.lazy.items as listItems` + chamada
   `listItems(history, key = { it.workKey })`. O `items` do grid (linha
-  187) fica como está. O agente principal publica e acompanha o build.
+  187) fica como está.
+- **FIX DO #32 PUBLICADO 15/12 ~09:03** (2 commits, head `6366434`,
+  repo com 36 commits). **Build #33 PASSOU** (run 49546620704, head
+  `20a1cc6` — só o fix da LibraryScreen; o #34, só com o STATUS.md,
+  é o mesmo código). **APK 1.3.4.1 ENTREGUE 15/12 ~09:10**:
+  `~/workspace/leitor-teste-1.3.4.1.apk`, 123.880.296 bytes
+  (~124 MB, dentro da meta de 100–150 MB), md5
+  `f4d190ebe7938954a395ed3ddb065aa2`, pacote
+  `com.multifontes.leitor.teste`, versionCode 1, app "Otaku Life
+  Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+  minSdk 26 / targetSdk 35. Instala ao lado do Otaku Life sem
+  sobrescrever. Aguardando o teste do Malavia no celular.
 - **Scaffold PRONTO** (feito pelo agente principal): Gradle, manifest,
   MainActivity (placeholder, depois substituído), tema (teal), recursos,
   ícone, workflow do GitHub Actions, keystore de debug fixa, README.
