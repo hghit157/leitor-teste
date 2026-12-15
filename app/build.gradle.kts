@@ -18,6 +18,15 @@ android {
         versionName = "1.4.0"
     }
 
+    // OpenCV e libmpv trazem o mesmo libc++_shared.so; sem isto o
+    // mergeDebugNativeLibs falha com "2 files found with path
+    // 'lib/arm64-v8a/libc++_shared.so'" (build #71 da 1.4.0).
+    packaging {
+        jniLibs {
+            pickFirsts += "**/libc++_shared.so"
+        }
+    }
+
     // Assinatura FIXA de debug (ver README): a keystore é a mesma do
     // Otaku Life (debug.keystore.b64 no repositório; chave de debug
     // pública, sem identidade real). Sem isto cada build no Actions
