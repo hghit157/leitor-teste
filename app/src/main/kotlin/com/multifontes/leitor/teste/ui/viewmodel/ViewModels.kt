@@ -668,12 +668,12 @@ class SettingsViewModel(
         }
     }
 
-    /** Importa o JSON lido do ficheiro .tachibk. */
-    fun importBackup(json: String) {
+    /** Importa um backup (.tachibk real do Komikku ou JSON do app) a partir dos bytes do ficheiro. */
+    fun importBackup(bytes: ByteArray) {
         viewModelScope.launch {
             runCatching {
                 val manager = BackupManager(repository)
-                manager.importBackup(json)
+                manager.importBackup(bytes)
             }.onSuccess { result ->
                 val parts = buildList {
                     if (result.imported > 0) add("${result.imported} importados")
