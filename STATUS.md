@@ -30,6 +30,21 @@ nada, e as páginas do MangaFlix continuam pretas.
   `Referer` (a 1.4.3 provou que não era isso). Se continuar
   preto, o próximo passo é pedir-lhe para esperar 10 s numa
   página e dizer se aparece o erro ou se carrega.
+
+  **Build #81 PASSOU** (run 49629896802, head `b0cdadd`, 4m27s).
+  **APK 1.4.2 ENTREGUE 15/12 ~15:53**:
+  `~/workspace/leitor-teste-1.4.2-arm64.apk`, 141.138.344 bytes
+  (~141 MB), md5 `18d3eccfe6d6c047b767584451a7f6ab`, pacote
+  `com.multifontes.leitor.teste`, versionCode 6, app "Otaku Life
+  Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+  minSdk 26 / targetSdk 35, só arm64-v8a (confirmado: só
+  `lib/arm64-v8a` dentro). Instala por cima da 1.4.0 (mesma
+  assinatura). Teste pedido: confirmar em Ajustes > Sobre = 1.4.2;
+  abrir Ajustes e dizer se abre ou se mostra algum aviso no topo;
+  Cap. 0 de "Salvar o Mundo é uma Habilidade" esperando 10 s na
+  página antes de concluir; depois Cap. 1 de "O Vilão
+  Predestinado`.
+  
 - **Biblioteca a 0 no vídeo:** esperado — instalação nova da
   1.4.0, ele ainda não importou o .tachibk nela.
 
