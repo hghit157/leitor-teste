@@ -23,7 +23,7 @@ import com.multifontes.leitor.teste.ui.nav.NavGraph
 import com.multifontes.leitor.teste.ui.theme.TesteTheme
 
 /**
- * Activity única do app teste "Otaku Life Teste" (1.3.4.1).
+ * Activity única do app teste "Otaku Life Teste" (1.3.4.2).
  *
  * Aplica o locale dos Ajustes, recolhe as preferências (tema, destaque,
  * preto absoluto) e monta o NavGraph com o repositório.
