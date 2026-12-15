@@ -1,0 +1,9 @@
+.local/
+app/build/
+build/
+.gradle/
+local.properties
+*.apk
+*.ap_
+# debug.keystore.b64 NÃO é ignorado de propósito: é a chave de debug fixa
+# (sem identidade real) que garante a mesma assinatura em todos os builds.
