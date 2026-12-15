@@ -13,9 +13,17 @@ commits, head `ebaffb5`, repo com 73 commits). **Build #71 FALHOU**
 localmente ~14:20** (`packaging.jniLibs.pickFirsts` para o
 `libc++_shared.so`, import do `WindowManager`, `appContext`
 fora do `initializer`, ramo `ReaderMode.AUTO -> layout`) e
-republicado a seguir — mesma versão 1.4.0/vc4. O Compose só é
-validado pelo Actions — ver "Verificação (e o que NÃO foi possível
-verificar)" no fim desta secção.
+republicado a seguir — mesma versão 1.4.0/vc4. **Build #74 PASSOU**
+(run 49613678523, head `5da8b89`). **APK 1.4.0 ENTREGUE 15/12
+~14:29**: `~/workspace/leitor-teste-1.4.0.apk`, 520.377.621 bytes
+(~520 MB — OpenCV + ONNX + ML Kit, como avisado), md5
+`8a5de008835da0c9d0da5fc6497ef22a`, pacote
+`com.multifontes.leitor.teste`, versionCode 4, app "Otaku Life
+Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+minSdk 26 / targetSdk 35. Instala por cima da 1.3.4.3 (mesma
+assinatura). O Compose só é validado pelo Actions — ver
+"Verificação (e o que NÃO foi possível verificar)" no fim desta
+secção.
 
 **Dependências novas (9)**, todas com `minCompileSdk=1` no AAR real,
 verificadas na onda 1, todas cabem no compileSdk 35:
