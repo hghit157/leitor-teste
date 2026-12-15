@@ -1,4 +1,15 @@
-# STATUS — Otaku Life Teste 1.4.0
+# STATUS — Otaku Life Teste 1.4.1
+
+## 1.4.1 — APK só arm64-v8a (15/12/2026)
+
+Versão **1.4.1 / versionCode 5**. Motivo: o APK universal da 1.4.0
+(~520 MB) não baixa no telemóvel do Malavia — o download falha
+repetidamente. O telemóvel dele (Motorola Edge 30 Pro, Snapdragon
+8 Gen 1) é arm64-v8a, por isso esta versão só constrói essa ABI
+(`splits.abi`, sem APK universal). O código é o mesmo da 1.4.0 —
+só mudam `versionCode`/`versionName` e o split em
+`app/build.gradle.kts`. A APK 1.4.0 universal continua disponível
+como fallback.
 
 ## 1.4.0 — as 10 ideias no app teste (15/12/2026)
 
