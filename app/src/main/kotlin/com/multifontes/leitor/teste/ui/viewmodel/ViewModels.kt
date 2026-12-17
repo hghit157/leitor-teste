@@ -3,6 +3,12 @@ package com.multifontes.leitor.teste.ui.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.multifontes.leitor.teste.data.download.DownloadManager
+import com.multifontes.leitor.teste.data.library.LibraryUpdate
+import com.multifontes.leitor.teste.data.library.LibraryUpdateChecker
+import com.multifontes.leitor.teste.data.tracker.TrackerStore
+import com.multifontes.leitor.teste.data.tracker.anilistUrl
+import com.multifontes.leitor.teste.data.tracker.malUrl
 import com.multifontes.leitor.teste.data.feed.FeedData
 import com.multifontes.leitor.teste.data.feed.FeedRepository
 import com.multifontes.leitor.teste.data.feed.SavedSearch
@@ -281,7 +287,10 @@ class SearchViewModel(
         viewModelScope.launch {
             _results.value = ListState.Loading
             _results.value = try {
-                val manga = async { repository.searchManga(query, 1) }
+                // Busca global (1.5.0): searchAllManga agrega TODAS as
+                // fontes de mangá ativas, incluindo extensões; o anime
+                // continua a vir do searchAnime. A aba "Todas" soma os dois.
+                val manga = async { repository.searchAllManga(query, 1) }
                 val anime = async { repository.searchAnime(query, 1) }
                 val combined = when (_tab.value) {
                     SearchTab.MANGA -> manga.await()
@@ -318,6 +327,19 @@ data class LibraryStats(
 )
 
 enum class LibraryFilter { ALL, MANGA, ANIME }
+
+/**
+ * Estado do "Atualizar tudo" da Biblioteca (1.5.0). O progresso é o
+ * total de obras a verificar — o [LibraryUpdateChecker] é em lote e
+ * não devolve progresso por obra, por isso a tela mostra "A atualizar
+ * N obras…" com barra indeterminada até ao fim.
+ */
+sealed interface UpdateAllState {
+    data object Idle : UpdateAllState
+    data class Checking(val total: Int) : UpdateAllState
+    data class Done(val updates: List<LibraryUpdate>) : UpdateAllState
+    data class Error(val message: String) : UpdateAllState
+}
 
 class LibraryViewModel(private val repository: LibraryRepository) : ViewModel() {
 
@@ -402,6 +424,46 @@ class LibraryViewModel(private val repository: LibraryRepository) : ViewModel() 
 
     fun setShowHistory(show: Boolean) {
         _showHistory.value = show
+    }
+
+    // ---------- Atualizar tudo (1.5.0) ----------
+
+    private val _updateState = MutableStateFlow<UpdateAllState>(UpdateAllState.Idle)
+    val updateState: StateFlow<UpdateAllState> = _updateState.asStateFlow()
+
+    /** workKey -> capítulos novos (só obras com novidades). */
+    private val _updatesByWork = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val updatesByWork: StateFlow<Map<String, Int>> = _updatesByWork.asStateFlow()
+
+    /** Verifica capítulos novos em todos os favoritos, via LibraryUpdateChecker. */
+    fun checkAllUpdates() {
+        val currentUpdate = _updateState.value
+        if (currentUpdate is UpdateAllState.Checking) return
+        viewModelScope.launch {
+            val favs = runCatching {
+                repository.favoritesFlow().first()
+            }.getOrDefault(emptyList())
+            if (favs.isEmpty()) {
+                _updatesByWork.value = emptyMap()
+                _updateState.value = UpdateAllState.Done(emptyList())
+                return@launch
+            }
+            _updateState.value = UpdateAllState.Checking(favs.size)
+            _updateState.value = runCatching {
+                LibraryUpdateChecker().checkUpdates(repository)
+            }.onSuccess { updates ->
+                _updatesByWork.value = updates
+                    .filter { it.newChapters > 0 }
+                    .associate { LibraryRepository.workKey(it.work) to it.newChapters }
+            }.fold(
+                onSuccess = { UpdateAllState.Done(it) },
+                onFailure = { e -> UpdateAllState.Error(errorMessage(e)) },
+            )
+        }
+    }
+
+    fun clearUpdateState() {
+        _updateState.value = UpdateAllState.Idle
     }
 
     private suspend fun refreshProgress(favs: List<FavoriteEntity>) {
@@ -528,7 +590,11 @@ sealed interface DetailsState {
     data object Blocked : DetailsState
 }
 
-class DetailsViewModel(private val repository: LibraryRepository) : ViewModel() {
+class DetailsViewModel(
+    private val repository: LibraryRepository,
+    private val trackerStore: TrackerStore? = null,
+    private val downloadManager: DownloadManager? = null,
+) : ViewModel() {
 
     private val _state = MutableStateFlow<DetailsState>(DetailsState.Loading)
     val state: StateFlow<DetailsState> = _state.asStateFlow()
@@ -543,6 +609,36 @@ class DetailsViewModel(private val repository: LibraryRepository) : ViewModel() 
     private val _notifyEnabled = MutableStateFlow(false)
     val notifyEnabled: StateFlow<Boolean> = _notifyEnabled.asStateFlow()
 
+    // ---------- Tracker simples (1.5.0): só IDs + links, sem login ----------
+
+    private val _malId = MutableStateFlow("")
+    val malId: StateFlow<String> = _malId.asStateFlow()
+
+    private val _anilistId = MutableStateFlow("")
+    val anilistId: StateFlow<String> = _anilistId.asStateFlow()
+
+    /** URL do MAL para o ID atual (null sem ID). Função pura do TrackerStore. */
+    val malUrl: StateFlow<String?> = _malId
+        .map { id ->
+            val clean = id.trim()
+            if (clean.isEmpty()) null else malUrl(clean)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** URL do AniList para o ID atual (null sem ID). */
+    val anilistUrl: StateFlow<String?> = _anilistId
+        .map { id ->
+            val clean = id.trim()
+            if (clean.isEmpty()) null else anilistUrl(clean)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // ---------- Baixar próximo capítulo (1.5.0) ----------
+
+    /** Mensagem curta do último "Baixar próximo capítulo" (null = nada). */
+    private val _downloadMessage = MutableStateFlow<String?>(null)
+    val downloadMessage: StateFlow<String?> = _downloadMessage.asStateFlow()
+
     private var currentWorkKey: String = ""
 
     fun load(workKey: String) {
@@ -551,6 +647,12 @@ class DetailsViewModel(private val repository: LibraryRepository) : ViewModel() 
             _state.value = DetailsState.Loading
             _isFavorite.value = runCatching { repository.isFavorite(workKey) }.getOrDefault(false)
             _progress.value = runCatching { repository.getProgress(workKey)?.lastRead }.getOrNull()
+            val store = trackerStore
+            if (store != null) {
+                val ids = runCatching { store.getTrackerIds(workKey) }.getOrNull()
+                _malId.value = ids?.malId.orEmpty()
+                _anilistId.value = ids?.anilistId.orEmpty()
+            }
             _state.value = try {
                 val (source, id) = parseWorkKey(workKey)
                 val work = placeholderWork(source, id)
@@ -586,6 +688,75 @@ class DetailsViewModel(private val repository: LibraryRepository) : ViewModel() 
 
     fun toggleNotify() {
         _notifyEnabled.value = !_notifyEnabled.value
+    }
+
+    /** Guarda o ID do MyAnimeList desta obra (via TrackerStore; vazio limpa). */
+    fun setMalId(value: String) {
+        _malId.value = value
+        val key = currentWorkKey
+        if (key.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { trackerStore?.setMalId(key, value.trim().ifEmpty { null }) }
+        }
+    }
+
+    /** Guarda o ID do AniList desta obra (via TrackerStore; vazio limpa). */
+    fun setAnilistId(value: String) {
+        _anilistId.value = value
+        val key = currentWorkKey
+        if (key.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { trackerStore?.setAnilistId(key, value.trim().ifEmpty { null }) }
+        }
+    }
+
+    /**
+     * Põe o próximo capítulo não lido na fila de download, via
+     * DownloadManager.enqueueNextChapter(work, chapters, current).
+     * Só mangá — o estado Anime não tem capítulos.
+     */
+    fun downloadNextChapter() {
+        val currentState = _state.value
+        if (currentState !is DetailsState.Manga) return
+        val manager = downloadManager
+        if (manager == null) {
+            _downloadMessage.value = "Download indisponível neste aparelho."
+            return
+        }
+        val next = nextUnreadChapter()
+        if (next == null) {
+            _downloadMessage.value = "Não há próximo capítulo para baixar."
+            return
+        }
+        viewModelScope.launch {
+            _downloadMessage.value = "A baixar o próximo capítulo…"
+            val queued = runCatching {
+                // 1.5.0 (integração): NÃO passar `next` como `current` a
+                // enqueueNextChapter — esse método baixa o capítulo A
+                // SEGUIR ao current, por isso saltava um capítulo.
+                // Baixa-se o `next` diretamente.
+                if (manager.isDownloaded(manager.chapterKey(currentState.work, next))) {
+                    false
+                } else {
+                    val pages = repository.chapterPages(next)
+                    if (pages.isEmpty()) {
+                        false
+                    } else {
+                        manager.enqueueChapter(currentState.work, next, pages)
+                        true
+                    }
+                }
+            }.getOrDefault(false)
+            _downloadMessage.value = if (queued) {
+                "Próximo capítulo na fila de download."
+            } else {
+                "Não foi possível baixar o próximo capítulo."
+            }
+        }
+    }
+
+    fun clearDownloadMessage() {
+        _downloadMessage.value = null
     }
 
     /** Próximo capítulo/episódio não lido — nunca o já lido. */

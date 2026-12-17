@@ -64,6 +64,7 @@ object DynamicCategories {
                     SourceId.MANGAFLIX -> "MangaFlix"
                     SourceId.MANHASTRO -> "Manhastro"
                     SourceId.ANIMEFIRE -> "AnimeFire"
+                    SourceId.EXTENSION -> "Extensão"
                 }
                 categories.add(DynamicCategory("Fonte: $label", keys))
             }

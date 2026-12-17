@@ -7,6 +7,15 @@
          WifiManager; sem ela cai para o fallback por NetworkInterface. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
+    <!-- 1.5.0 (extensões v1): sem isto o Android 11+ esconde os
+         Services das extensões do PackageManager — é o que permite
+         descobrir extensões SEM a permissão QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="com.multifontes.leitor.teste.EXTENSION_SOURCE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

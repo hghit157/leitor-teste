@@ -1,6 +1,7 @@
 package com.multifontes.leitor.teste.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +30,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +51,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
+import com.multifontes.leitor.teste.data.download.DownloadManager
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.data.shortcuts.updateContinueShortcut
+import com.multifontes.leitor.teste.data.tracker.TrackerStore
+import com.multifontes.leitor.teste.db.DatabaseProvider
 import com.multifontes.leitor.teste.ui.theme.accentOnColor
 import com.multifontes.leitor.teste.ui.theme.rememberCoverAccent
 import com.multifontes.leitor.teste.model.Chapter
@@ -83,14 +89,34 @@ fun DetailsScreen(
     onEpisodeClick: (String, Episode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    // TrackerStore e DownloadManager nascem protegidos (padrão da 1.4.2):
+    // se o backend ainda não existir, os Detalhes abrem na mesma e as
+    // secções de Tracker/download mostram "indisponível".
+    val trackerStore = remember(appContext) {
+        runCatching { TrackerStore(appContext) }.getOrNull()
+    }
+    val downloadManager = remember(appContext) {
+        runCatching {
+            // O repository é obrigatório para o enqueueNextChapter
+            // resolver as páginas do próximo capítulo — sem ele o
+            // botão devolvia sempre false.
+            DownloadManager(appContext, DatabaseProvider.get(appContext).libraryDao(), repository)
+        }.getOrNull()
+    }
     val factory = viewModelFactory {
-        initializer { DetailsViewModel(repository) }
+        initializer { DetailsViewModel(repository, trackerStore, downloadManager) }
     }
     val viewModel: DetailsViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val notifyEnabled by viewModel.notifyEnabled.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val malId by viewModel.malId.collectAsStateWithLifecycle()
+    val anilistId by viewModel.anilistId.collectAsStateWithLifecycle()
+    val malUrl by viewModel.malUrl.collectAsStateWithLifecycle()
+    val anilistUrl by viewModel.anilistUrl.collectAsStateWithLifecycle()
+    val downloadMessage by viewModel.downloadMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(workKey) {
         viewModel.load(workKey)
@@ -136,6 +162,14 @@ fun DetailsScreen(
                 },
                 onBack = onBack,
                 modifier = modifier,
+                malId = malId,
+                anilistId = anilistId,
+                onMalIdChange = { viewModel.setMalId(it) },
+                onAnilistIdChange = { viewModel.setAnilistId(it) },
+                malUrl = malUrl,
+                anilistUrl = anilistUrl,
+                onDownloadNext = { viewModel.downloadNextChapter() },
+                downloadMessage = downloadMessage,
                 listContent = {
                     if (currentState.chapters.isEmpty()) {
                         item { EmptyState(message = "Nenhum capítulo encontrado.") }
@@ -175,6 +209,12 @@ fun DetailsScreen(
             },
             onBack = onBack,
             modifier = modifier,
+            malId = malId,
+            anilistId = anilistId,
+            onMalIdChange = { viewModel.setMalId(it) },
+            onAnilistIdChange = { viewModel.setAnilistId(it) },
+            malUrl = malUrl,
+            anilistUrl = anilistUrl,
             listContent = {
                 if (currentState.episodes.isEmpty()) {
                     item { EmptyState(message = "Nenhum episódio encontrado.") }
@@ -240,12 +280,21 @@ private fun DetailsContent(
     onContinue: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    malId: String = "",
+    anilistId: String = "",
+    onMalIdChange: (String) -> Unit = {},
+    onAnilistIdChange: (String) -> Unit = {},
+    malUrl: String? = null,
+    anilistUrl: String? = null,
+    onDownloadNext: (() -> Unit)? = null,
+    downloadMessage: String? = null,
     listContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     // Cor de destaque extraída da capa (cai para o primary do tema
     // enquanto carrega ou quando não há capa).
     val accent = rememberCoverAccent(coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = accentOnColor(accent)
+    val context = LocalContext.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
@@ -360,6 +409,80 @@ private fun DetailsContent(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(text = "Notificar")
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                // Tracker simples (1.5.0): só IDs, sem login.
+                Text(
+                    text = "Tracker",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = malId,
+                    onValueChange = onMalIdChange,
+                    label = { Text(text = "ID do MyAnimeList") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = anilistId,
+                    onValueChange = onAnilistIdChange,
+                    label = { Text(text = "ID do AniList") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            val url = malUrl ?: return@OutlinedButton
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url)),
+                            )
+                        },
+                        enabled = malUrl != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = "Abrir no MAL")
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            val url = anilistUrl ?: return@OutlinedButton
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url)),
+                            )
+                        },
+                        enabled = anilistUrl != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = "Abrir no AniList")
+                    }
+                }
+                // Baixar próximo capítulo (1.5.0): só mangá — o Anime
+                // não passa onDownloadNext e não mostra o botão.
+                if (onDownloadNext != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onDownloadNext,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = "Baixar próximo capítulo")
+                    }
+                    val message = downloadMessage
+                    if (message != null) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))

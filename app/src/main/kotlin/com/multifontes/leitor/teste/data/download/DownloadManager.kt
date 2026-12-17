@@ -23,6 +23,7 @@ package com.multifontes.leitor.teste.data.download
 
 import android.content.Context
 import com.multifontes.leitor.teste.data.api.ApiClient
+import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.db.DownloadedChapterEntity
 import com.multifontes.leitor.teste.db.LibraryDao
 import com.multifontes.leitor.teste.model.Chapter
@@ -33,9 +34,18 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 
+/**
+ * @param repository opcional, só para [enqueueNextChapter] resolver
+ * as páginas do próximo capítulo. A integração tem de passar o
+ * repositório ao construir o DownloadManager (a DetailsScreen da
+ * 1.5.0 já passa; o SettingsViewModel ainda constrói sem ele — sem
+ * repositório, enqueueNextChapter devolve sempre false). O resto
+ * funciona sem.
+ */
 class DownloadManager(
     private val context: Context,
-    private val dao: LibraryDao
+    private val dao: LibraryDao,
+    private val repository: LibraryRepository? = null,
 ) {
 
     /** Chave do capítulo no Room e nome da pasta: "$workKey:${chapter.id}". */
@@ -85,6 +95,33 @@ class DownloadManager(
                 )
             )
         }
+
+    /**
+     * Baixa o PRÓXIMO capítulo a seguir a [current] (o de menor
+     * número maior que o atual): resolve as páginas via
+     * repository.chapterPages e enfileira com [enqueueChapter].
+     * Devolve true quando enfileirou, false quando não há próximo,
+     * o próximo já está baixado, as páginas falharam/vieram vazias,
+     * ou não há repositório ligado (ver o comentário da classe).
+     * Não precisa de ViewModel — é um suspend direto, como o resto.
+     */
+    suspend fun enqueueNextChapter(
+        work: Work,
+        chapters: List<Chapter>,
+        current: Chapter,
+    ): Boolean {
+        val next = chapters
+            .filter { it.number > current.number }
+            .minByOrNull { it.number }
+            ?: return false
+        if (isDownloaded(chapterKey(work, next))) return false
+        val repo = repository ?: return false
+        val pages = runCatching { repo.chapterPages(next) }
+            .getOrDefault(emptyList())
+        if (pages.isEmpty()) return false
+        enqueueChapter(work, next, pages)
+        return true
+    }
 
     /** Capítulos baixados de uma obra, do mais recente ao mais antigo. */
     suspend fun downloadedChapters(workKey: String): List<DownloadedChapterEntity> =

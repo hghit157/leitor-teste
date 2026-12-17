@@ -31,6 +31,7 @@ import com.multifontes.leitor.teste.data.settings.SettingsStore
 import com.multifontes.leitor.teste.ui.player.PlayerScreen
 import com.multifontes.leitor.teste.ui.screens.AnimeScreen
 import com.multifontes.leitor.teste.ui.screens.DetailsScreen
+import com.multifontes.leitor.teste.ui.screens.ExtensionsScreen
 import com.multifontes.leitor.teste.ui.screens.FeedScreen
 import com.multifontes.leitor.teste.ui.screens.HomeScreen
 import com.multifontes.leitor.teste.ui.screens.LibraryScreen
@@ -56,6 +57,7 @@ object Routes {
     const val STATS = "stats"
     const val RECENTS = "recents"
     const val TOOLS = "library_tools"
+    const val EXTENSIONS = "extensions"
     const val DETAILS = "details/{workKey}"
     const val READER = "reader/{workKey}/{chapterId}"
     const val PLAYER = "player/{workKey}/{episodeId}"
@@ -219,6 +221,12 @@ fun NavGraph(
                 SettingsScreen(
                     repository = repository,
                     settingsStore = settingsStore,
+                    onExtensionsClick = { navController.navigate(Routes.EXTENSIONS) },
+                )
+            }
+            composable(Routes.EXTENSIONS) {
+                ExtensionsScreen(
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(

@@ -32,6 +32,7 @@ fun sourceLabel(source: SourceId): String = when (source) {
     SourceId.MANGAFLIX -> "MangaFlix"
     SourceId.MANHASTRO -> "Manhastro"
     SourceId.ANIMEFIRE -> "AnimeFire"
+    SourceId.EXTENSION -> "Extensão"
 }
 
 /**

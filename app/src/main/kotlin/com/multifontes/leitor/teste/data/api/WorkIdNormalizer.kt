@@ -39,6 +39,8 @@ object WorkIdNormalizer {
             SourceId.MANHASTRO -> lastSegment(path).takeIf { it.all(Char::isDigit) } ?: raw
             // AnimeFire: o id opaco já é o id da API.
             SourceId.ANIMEFIRE -> raw
+            // Extensão v1: o id já é "<extensão>::<remoto>", não se toca.
+            SourceId.EXTENSION -> raw
         }
     }
 

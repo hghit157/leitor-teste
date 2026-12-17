@@ -80,6 +80,7 @@ import coil.request.SuccessResult
 import com.multifontes.leitor.teste.data.api.ApiClient
 import com.multifontes.leitor.teste.data.api.MangaSource
 import com.multifontes.leitor.teste.data.api.Sources
+import com.multifontes.leitor.teste.data.extensions.ExtensionRegistry
 import com.multifontes.leitor.teste.data.repo.LibraryRepository
 import com.multifontes.leitor.teste.data.settings.SettingsStore
 import com.multifontes.leitor.teste.data.translation.MlKitTranslator
@@ -234,11 +235,15 @@ fun ReaderScreen(
 
 /** Fonte de mangá da obra ("FONTE:id"); null para anime (sem leitor de texto). */
 private fun mangaSourceFor(workKey: String): MangaSource? {
-    val (source, _) = parseWorkKey(workKey)
+    val (source, id) = parseWorkKey(workKey)
     return when (source) {
         SourceId.MANGAFLIX -> Sources.mangaFlix
         SourceId.MANHASTRO -> Sources.manhastro
         SourceId.ANIMEFIRE -> null
+        // 1.5.0: obra de extensão — o id é "<extensão>::<remoto>".
+        SourceId.EXTENSION -> ExtensionRegistry.sourceForExtensionId(
+            id.substringBefore("::", ""),
+        )
     }
 }
 

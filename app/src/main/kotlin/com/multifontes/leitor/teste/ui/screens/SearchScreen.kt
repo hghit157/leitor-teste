@@ -50,10 +50,12 @@ import com.multifontes.leitor.teste.ui.viewmodel.SearchViewModel
 
 /**
  * Buscar (layout C): campo de busca + abas Todas/Mangá/Anime; busca nas
- * 3 fontes (MangaFlix, Manhastro, AnimeFire). Sem texto, mostra os
- * últimos lançamentos. O layout mostra estrelas de nota, "Cap. 52" e
+ * fontes ativas (MangaFlix, Manhastro, AnimeFire + extensões ativadas,
+ * via searchAllManga/searchAnime). Cada resultado mostra o selo da
+ * fonte (WorkCard showSourceSeal) — extensões aparecem como "Extensão".
+ * Sem texto, mostra os últimos lançamentos. O layout mostra estrelas de nota, "Cap. 52" e
  * fontes que não existem no app (Vegitoons, Manga Fire) — omitidos:
- * nenhuma fonte preenche Work.rating e só há 3 fontes.
+ * nenhuma fonte preenche Work.rating e só há 3 fontes embutidas.
  * Os chips de género vêm dos géneros reais dos resultados, em ordem
  * alfabética, e filtram a lista localmente.
  */

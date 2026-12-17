@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
+import com.multifontes.leitor.teste.data.extensions.ExtensionRegistry
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +56,19 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         settingsStore = SettingsStore(newBase)
         super.attachBaseContext(settingsStore.localeContext(newBase))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 1.5.0: redescobrir as extensões sempre que o app volta ao
+        // primeiro plano — apanha instalações/desinstalações feitas
+        // no instalador do sistema enquanto o app estava em segundo
+        // plano. Sem isto as extensões só entravam nas listas depois
+        // de um toggle na tela de Extensões. Falha silenciosa: o app
+        // continua só com as fontes embutidas.
+        lifecycleScope.launch {
+            runCatching { ExtensionRegistry.refresh(applicationContext) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

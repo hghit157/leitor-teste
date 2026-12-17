@@ -1,4 +1,179 @@
-# STATUS — Otaku Life Teste 1.4.2
+# STATUS — Otaku Life Teste 1.5.0
+
+## 1.5.0 — Sistema de extensões v1 + coisas do Tachiyomi/Aniyomi (17/12/2026)
+
+Versão **1.5.0 / versionCode 7** (mantém o split só arm64-v8a da
+1.4.1). Pedido do Malavia em 17/12 ~15:34: incorporar coisas do
+Aniyomi e do Tachiyomi/Mihon no app Teste primeiro, com opção de
+adicionar extensões. Feito em duas ondas paralelas (backend + UI)
+e integração final pelo coordenador. **NADA publicado no GitHub
+nesta entrega — ficheiros prontos localmente, lista para publicar
+no fim desta secção.** Otaku Life normal e jogo intocados.
+
+### 1. Sistema de extensões v1 (o pedido principal)
+- **Formato próprio v1** (`data/extensions/`): a extensão é um APK
+  que declara um Service com intent-filter de ação
+  `com.multifontes.leitor.teste.EXTENSION_SOURCE` + meta-data
+  `ext_*` (id, nome, idioma, versão, tipo, baseUrl, endpoints).
+  O host descobre-as com `PackageManager.queryIntentServices` —
+  **sem** `QUERY_ALL_PACKAGES`. Contrato documentado em
+  `docs/extensions-v1.md` + template em `extensao-exemplo/`
+  (só documentação, sem build.gradle, fora de
+  `settings.gradle.kts`).
+- **Tela "Extensões"** (rota `extensions`, sem barra inferior,
+  a partir de Ajustes): embutidas com selo "Embutida" (MangaFlix,
+  Manhastro — o AnimeFire não aparece aqui, é fonte de anime);
+  extensões de APK com toggle Ativar/Desativar (com diálogo de
+  confiança antes de ativar uma de fora), botão Desinstalar
+  (abre o desinstalador do sistema); repositórios por URL
+  (guardados no DataStore "extensions", começa vazio — nenhuma
+  URL de terceiros inventada); instalar de ficheiro APK via
+  seletor do sistema (abre o instalador).
+- **Fontes de extensão ativas** entram na Buscar e na Biblioteca
+  como as embutidas (mesmo `Work`/`SourceId.EXTENSION`), via
+  `ExtensionRegistry` + adaptador genérico `GenericApiSource`
+  (API REST com baseUrl + endpoints `/popular`, `/latest`,
+  `/search`, `/details/{id}`, `/pages/{chapterId}`).
+- **Integração (coordenador):** `MainActivity.onResume()` chama
+  `ExtensionRegistry.refresh()` — sem isto as extensões só
+  entravam nas listas depois de um toggle na tela de Extensões
+  (falha apanhada pelo backend; o refresh também corre ao
+  arrancar, porque o onResume corre sempre após o onCreate).
+- **O que a v1 NÃO faz (honesto):** não executa código da
+  extensão; **não** há compatibilidade com extensões do
+  Mihon/Tachiyomi (extensions-lib, outro formato); fontes de
+  anime por extensão não existem; sem download/instalação
+  automática a partir de repositório (o repositório só guarda a
+  URL); sem FileProvider (por isso não há download de APK por
+  URL — só seletor de ficheiro); extensões sem `textContent`
+  (novels) e sem paginação; selo de extensão genérico
+  ("Extensão", o `Work` não carrega o nome dela); sem APK de
+  extensão real para testar a descoberta ao vivo — a Vegitoons
+  é a próxima da fila, com a base da API por confirmar.
+- **Mudança de comportamento:** `popularManga`/`latestManga`/
+  `searchManga` agora agregam todas as fontes ativas com
+  try/catch por fonte — antes, uma fonte embutida a falhar
+  derrubava a chamada toda; agora só contribui com nada.
+
+### 2. Coisas do Tachiyomi/Aniyomi (3 + 1)
+- **Atualizar tudo** (Biblioteca, botão abaixo de
+  Estatísticas/Recentes/Ferramentas): `LibraryUpdateChecker`
+  compara o último capítulo de cada favorito com o progresso e
+  marca "N novos" no cartão (mapa só no ViewModel, sem coluna
+  nova no Room). Sem WorkManager — é por botão, com barra de
+  progresso indeterminada ("A atualizar N obras…", sem "3/12…"
+  porque o check é em lote).
+- **Busca global:** a aba "Todas" usa `searchAllManga` (todas as
+  fontes ativas, incluindo extensões) e cada cartão mostra o selo
+  da fonte.
+- **Tracker simples:** secção "Tracker" nos Detalhes (mangá e
+  anime) — IDs do MyAnimeList e do AniList guardados no DataStore
+  "tracker", com botões "Abrir no MAL / AniList". Sem login.
+- **Baixar próximo capítulo:** botão nos Detalhes (só mangá).
+  **Fix da integração:** a UI passava o próximo por ler como
+  `current` a `enqueueNextChapter`, mas esse método baixa o
+  capítulo A SEGUIR ao `current` — saltava um capítulo. Agora o
+  ViewModel baixa o próximo por ler diretamente
+  (`chapterPages` + `enqueueChapter`, com guarda de já baixado).
+  O `ReaderScreen.kt` não foi mexido (histórico das páginas
+  pretas). Zoom por pinça continua fora, pelo mesmo motivo.
+
+### Verificação (integração final)
+- **Compile-check local (kotlinc 2.4.21 do harness + JDK 17,
+  android.jar 35 real + jars reais + plugin de serialization):
+  EXIT=0, 0 erros, 0 warnings, 67 ficheiros não-Compose**
+  (`data/`, `db/`, `model/`, `ui/viewmodel/`,
+  `ui/settings/` + stubs Room/DataStore/140; log em
+  `~/workspace/.compile-check/out-150.log`, script em
+  `/tmp/check150.sh`). A 1ª passagem falhou só por falta do
+  `nanohttpd-2.3.1.jar` no classpath (42 erros em
+  `OpdsServer.kt`, pré-existente, nada a ver com a 1.5.0) —
+  incluído o jar, passou limpo. Nota: o kotlinc do harness é o
+  2.4.21, não o 2.2.21 do projeto (o STATUS da 1.4.0 dizia o
+  contrário); a validação real continua a ser o GitHub Actions.
+- **Auditoria dos 3 padrões (todos os ficheiros da 1.5.0):**
+  (a) `const val` só literais (um referencia outro `const
+  val`, legal); (b) sem smart cast em propriedade delegada —
+  `ExtensionsScreen` captura `val currentState = state`,
+  `LibraryScreen` captura `val currentUpdateState =
+  updateState`; os `by` são só `collectAsStateWithLifecycle`/
+  `remember`/`preferencesDataStore`, só lidos; (c) nomes de
+  função repetidos só em classes diferentes (`load` em 5
+  ViewModels, `refresh` no Registry e no ViewModel, etc.) —
+  sem choque de assinatura JVM. **Nada corrigido na
+  auditoria.**
+- **Compose só no GitHub Actions:** imports e assinaturas
+  revistos à mão nas telas alteradas (`ExtensionsScreen`,
+  `NavGraph`, `SettingsScreen`, `LibraryScreen`,
+  `DetailsScreen`, `ViewModels`); `MainActivity.onResume`
+  usa `lifecycleScope` (de `lifecycle-runtime-ktx`, transitivo
+  de `lifecycle-runtime-compose` — verificado na dependência,
+  não no build). Riscos que só o Actions valida: a rota nova
+  `extensions`, o `ExtensionsViewModel` instanciado na tela, o
+  `when` exaustivo com `SourceId.EXTENSION` nas telas
+  (`WorkCard`, `ReaderScreen` — ramos adicionados pelo backend)
+  e o KSP do Room (sem migração nesta versão).
+
+### Ficheiros da 1.5.0 para publicar (repo `hghit157/leitor-teste`, um commit por pasta)
+- `app/build.gradle.kts` (1.5.0/vc7)
+- `app/src/main/AndroidManifest.xml` (só o bloco `<queries>`)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/MainActivity.kt` (onResume → refresh das extensões)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/model/Models.kt` (`SourceId.EXTENSION`)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/api/WorkIdNormalizer.kt` (ramo EXTENSION)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/download/DownloadManager.kt` (`enqueueNextChapter` + comentário)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/extensions/` (NOVO, 7 ficheiros): `ExtensionManifest.kt`, `ExtensionInfo.kt`, `ExtensionStore.kt`, `ExtensionDiscovery.kt`, `GenericApiSource.kt`, `ExtensionRegistry.kt`, `ExtensionIntents.kt`
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/library/LibraryUpdateChecker.kt` (NOVO)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/library/DynamicCategories.kt` (ramo EXTENSION no `when`)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/tracker/TrackerStore.kt` (NOVO)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/repo/LibraryRepository.kt` (agregação + ramo EXTENSION)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/data/feed/Recommendations.kt` (ramo EXTENSION no `when`)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/components/WorkCard.kt` (selo "Extensão")
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/nav/NavGraph.kt` (rota `extensions`)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/ExtensionsScreen.kt` (NOVO)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/SettingsScreen.kt` (entrada "Extensões")
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/LibraryScreen.kt` ("Atualizar tudo" + selo "N novos")
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/DetailsScreen.kt` (Tracker + baixar próximo capítulo)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/ReaderScreen.kt` (ramo EXTENSION no `mangaSourceFor`, 1 linha)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/screens/SearchScreen.kt` (só comentário de cabeçalho)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/viewmodel/ExtensionsViewModel.kt` (NOVO)
+- `app/src/main/kotlin/com/multifontes/leitor/teste/ui/viewmodel/ViewModels.kt` (update-all, tracker, download, busca global, fix off-by-one)
+- `docs/extensions-v1.md` (NOVO)
+- `extensao-exemplo/AndroidManifest.xml` + `extensao-exemplo/README.md` (NOVOS, só documentação)
+- `README.md` (só o título 1.5.0)
+- `STATUS.md` (esta secção)
+
+### Teste no aparelho (Edge 30 Pro) — passo a passo
+1. **Extensões:** Ajustes → Extensões. Confirma que abre, mostra
+   MangaFlix e Manhastro com selo "Embutida" (sem toggle nem
+   desinstalar) e "Nenhuma extensão instalada" por baixo;
+   "Nenhum repositório adicionado". Adicionar repositório com
+   URL inválida (`exemplo.com`) → erro; com
+   `https://exemplo.com/repo` → aparece na lista com o nome
+   `exemplo.com`; remover → some. "Escolher ficheiro APK" → abre
+   o seletor; escolher um APK → abre o instalador do sistema.
+   Voltar → volta aos Ajustes.
+2. **Ativar extensão (só com uma extensão real instalada):**
+   ligar o toggle → diálogo de confiança; Cancelar → continua
+   desligada; Confirmar → ativa e a fonte passa a aparecer na
+   busca. Desinstalar → abre o desinstalador; depois tocar em
+   "Atualizar" na tela.
+3. **Atualizar tudo:** Biblioteca → "Atualizar tudo". Ver "A
+   atualizar N obras…" com barra; no fim, "X obras com capítulos
+   novos" e selo "N novos" nas capas (também na vista agrupada).
+   Com a biblioteca vazia, diz que não há nada novo sem erro.
+4. **Busca global:** Buscar → aba "Todas" → pesquisar. Cada
+   cartão mostra o selo da fonte ("MangaFlix", "Manhastro",
+   "AnimeFire" ou "Extensão").
+5. **Tracker:** Detalhes de um mangá → secção "Tracker":
+   escrever um ID do MAL (ex. `1`) → "Abrir no MAL" abre
+   `myanimelist.net/manga/1`; o mesmo para o AniList; sair e
+   voltar → os IDs continuam lá; apagar o campo → o botão
+   desativa.
+6. **Baixar próximo capítulo:** Detalhes de um mangá com
+   capítulos por ler → "Baixar próximo capítulo" → "A baixar…" e
+   depois "Próximo capítulo na fila de download." (o capítulo
+   baixado tem de ser o próximo por ler, não o seguinte). Num
+   anime, o botão não aparece.
 
 ## 1.4.2 — Ajustes não fecham mais o app + UA nas páginas (15/12/2026)
 
@@ -31,20 +206,19 @@ nada, e as páginas do MangaFlix continuam pretas.
   preto, o próximo passo é pedir-lhe para esperar 10 s numa
   página e dizer se aparece o erro ou se carrega.
 
-  **Build #81 PASSOU** (run 49629896802, head `b0cdadd`, 4m27s).
-  **APK 1.4.2 ENTREGUE 15/12 ~15:53**:
-  `~/workspace/leitor-teste-1.4.2-arm64.apk`, 141.138.344 bytes
-  (~141 MB), md5 `18d3eccfe6d6c047b767584451a7f6ab`, pacote
-  `com.multifontes.leitor.teste`, versionCode 6, app "Otaku Life
-  Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
-  minSdk 26 / targetSdk 35, só arm64-v8a (confirmado: só
-  `lib/arm64-v8a` dentro). Instala por cima da 1.4.0 (mesma
-  assinatura). Teste pedido: confirmar em Ajustes > Sobre = 1.4.2;
-  abrir Ajustes e dizer se abre ou se mostra algum aviso no topo;
-  Cap. 0 de "Salvar o Mundo é uma Habilidade" esperando 10 s na
-  página antes de concluir; depois Cap. 1 de "O Vilão
-  Predestinado`.
-  
+**Build #81 PASSOU** (run 49629896802, head `b0cdadd`, 4m27s).
+**APK 1.4.2 ENTREGUE 15/12 ~15:53**:
+`~/workspace/leitor-teste-1.4.2-arm64.apk`, 141.138.344 bytes
+(~141 MB), md5 `18d3eccfe6d6c047b767584451a7f6ab`, pacote
+`com.multifontes.leitor.teste`, versionCode 6, app "Otaku Life
+Teste", certificado `B7731E47…F7484F` (o mesmo do Otaku Life),
+minSdk 26 / targetSdk 35, só arm64-v8a (confirmado: só
+`lib/arm64-v8a` dentro). Instala por cima da 1.4.0 (mesma
+assinatura). Teste pedido: confirmar em Ajustes > Sobre = 1.4.2;
+abrir Ajustes e dizer se abre ou se mostra algum aviso no topo;
+Cap. 0 de "Salvar o Mundo é uma Habilidade" esperando 10 s na
+página antes de concluir; depois Cap. 1 de "O Vilão
+Predestinado".
 - **Biblioteca a 0 no vídeo:** esperado — instalação nova da
   1.4.0, ele ainda não importou o .tachibk nela.
 

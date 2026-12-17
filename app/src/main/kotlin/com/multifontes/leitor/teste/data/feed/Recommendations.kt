@@ -106,7 +106,8 @@ private suspend fun favoriteGenres(
         val detailed = runCatching {
             when (work.source) {
                 SourceId.ANIMEFIRE -> repository.animeDetails(work).first
-                SourceId.MANGAFLIX, SourceId.MANHASTRO -> repository.mangaDetails(work).first
+                SourceId.MANGAFLIX, SourceId.MANHASTRO, SourceId.EXTENSION ->
+                    repository.mangaDetails(work).first
             }
         }.getOrNull()
         val detailedGenres = detailed?.genres.orEmpty()

@@ -78,6 +78,7 @@ fun SettingsScreen(
     repository: LibraryRepository,
     settingsStore: SettingsStore,
     modifier: Modifier = Modifier,
+    onExtensionsClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val factory = viewModelFactory {
@@ -320,6 +321,24 @@ fun SettingsScreen(
                 Text(
                     text = "O backup guarda favoritos, progresso e histórico. " +
                         "Obras adultas são bloqueadas na importação.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+
+        item {
+            SettingsSection(title = "Extensões") {
+                ThemeOptionCard(
+                    label = "Extensões",
+                    selected = false,
+                    onClick = onExtensionsClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Fontes de mangá e anime instaladas como extensão, " +
+                        "repositórios e instalação de APK.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),

@@ -2,7 +2,8 @@
 // Contratos partilhados pelas telas, pelo repositório e pela biblioteca —
 // os nomes e tipos seguem os do Otaku Life (package com.multifontes.leitor)
 // para as telas e o repositório encaixarem sem tradução de campos.
-// Só três fontes: MANGAFLIX, MANHASTRO e ANIMEFIRE. Nada de Animes Online,
+// Só três fontes embutidas: MANGAFLIX, MANHASTRO e ANIMEFIRE —
+// mais EXTENSION (1.5.0), para as fontes de extensão v1. Nada de Animes Online,
 // nada de conteúdo +18.
 package com.multifontes.leitor.teste.model
 
@@ -10,7 +11,12 @@ package com.multifontes.leitor.teste.model
 enum class SourceId {
     MANGAFLIX,
     MANHASTRO,
-    ANIMEFIRE;
+    ANIMEFIRE,
+    /**
+     * Fonte de extensão v1 (1.5.0): o id da obra é composto
+     * "<id da extensão>::<id remoto>" — ver GenericApiSource.
+     */
+    EXTENSION;
 
     companion object {
         /** Converte o nome guardado; cai para MANGAFLIX se for inválido. */

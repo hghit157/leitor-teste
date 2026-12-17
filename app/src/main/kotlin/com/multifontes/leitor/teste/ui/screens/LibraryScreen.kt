@@ -1,7 +1,9 @@
 package com.multifontes.leitor.teste.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,7 @@ import com.multifontes.leitor.teste.ui.components.formatChapterNumber
 import com.multifontes.leitor.teste.ui.components.sourceLabel
 import com.multifontes.leitor.teste.ui.viewmodel.LibraryFilter
 import com.multifontes.leitor.teste.ui.viewmodel.LibraryViewModel
+import com.multifontes.leitor.teste.ui.viewmodel.UpdateAllState
 
 /**
  * Biblioteca (layout B): favoritos com estatísticas Lendo / Concluídos /
@@ -87,6 +91,8 @@ fun LibraryScreen(
     val genresByWork by viewModel.genresByWork.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val showHistory by viewModel.showHistory.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updatesByWork by viewModel.updatesByWork.collectAsStateWithLifecycle()
 
     var grouped by remember { mutableStateOf(false) }
     var expandedCategories by remember { mutableStateOf(setOf<String>()) }
@@ -140,6 +146,59 @@ fun LibraryScreen(
                 onClick = onToolsClick,
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        // Atualizar tudo (1.5.0): verifica capítulos novos em todos os
+        // favoritos e marca-os com o selo "N novos".
+        val currentUpdateState = updateState
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        ) {
+            OutlinedButton(
+                onClick = { viewModel.checkAllUpdates() },
+                enabled = currentUpdateState !is UpdateAllState.Checking,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "Atualizar tudo", maxLines = 1)
+            }
+        }
+        when (currentUpdateState) {
+            is UpdateAllState.Checking -> {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                    Text(
+                        text = "A atualizar ${currentUpdateState.total} obras…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            is UpdateAllState.Done -> {
+                val withNew = currentUpdateState.updates.count { it.newChapters > 0 }
+                if (currentUpdateState.updates.isNotEmpty()) {
+                    Text(
+                        text = if (withNew > 0) {
+                            "$withNew obras com capítulos novos"
+                        } else {
+                            "Nenhum capítulo novo."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    )
+                }
+            }
+            is UpdateAllState.Error -> {
+                Text(
+                    text = "Falha ao atualizar: ${currentUpdateState.message}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                )
+            }
+            is UpdateAllState.Idle -> {}
         }
 
         Row(
@@ -214,6 +273,7 @@ fun LibraryScreen(
                     categories = visibleCategories,
                     favoritesByKey = favoritesByKey,
                     progressByWork = progressByWork,
+                    updatesByWork = updatesByWork,
                     expanded = expandedCategories,
                     onToggleCategory = { name ->
                         expandedCategories = if (name in expandedCategories) {
@@ -247,6 +307,7 @@ fun LibraryScreen(
                             FavoriteCard(
                                 favorite = fav,
                                 progress = progressByWork[fav.workKey],
+                                newChapters = updatesByWork[fav.workKey],
                                 onClick = { onWorkClick(fav.workKey) },
                             )
                         }
@@ -279,6 +340,7 @@ private fun FavoriteCard(
     favorite: FavoriteEntity,
     progress: Float?,
     onClick: () -> Unit,
+    newChapters: Int? = null,
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -286,14 +348,33 @@ private fun FavoriteCard(
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Column {
-            AsyncImage(
-                model = favorite.coverUrl,
-                contentDescription = favorite.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp),
-            )
+            Box {
+                AsyncImage(
+                    model = favorite.coverUrl,
+                    contentDescription = favorite.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp),
+                )
+                val newCount = newChapters
+                if (newCount != null && newCount > 0) {
+                    Text(
+                        text = "$newCount novos",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(8.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
             Text(
                 text = favorite.title,
                 style = MaterialTheme.typography.bodyMedium,
@@ -438,6 +519,7 @@ private fun GroupedLibraryList(
     categories: List<Pair<String, List<String>>>,
     favoritesByKey: Map<String, FavoriteEntity>,
     progressByWork: Map<String, Float>,
+    updatesByWork: Map<String, Int>,
     expanded: Set<String>,
     onToggleCategory: (String) -> Unit,
     onWorkClick: (String) -> Unit,
@@ -487,6 +569,7 @@ private fun GroupedLibraryList(
                     CategoryWorkRow(
                         favorite = fav,
                         progress = progressByWork[workKey],
+                        newChapters = updatesByWork[workKey],
                         onClick = { onWorkClick(workKey) },
                     )
                 }
@@ -500,6 +583,7 @@ private fun CategoryWorkRow(
     favorite: FavoriteEntity,
     progress: Float?,
     onClick: () -> Unit,
+    newChapters: Int? = null,
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -536,6 +620,8 @@ private fun CategoryWorkRow(
                 val subtitle = buildList {
                     add(sourceLabel(com.multifontes.leitor.teste.model.SourceId.fromName(favorite.source)))
                     if (progress != null && progress > 0f) add(formatChapterNumber(progress))
+                    val newCount = newChapters
+                    if (newCount != null && newCount > 0) add("$newCount novos")
                 }.joinToString(" · ")
                 Text(
                     text = subtitle,

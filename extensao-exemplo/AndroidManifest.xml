@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EXEMPLO de AndroidManifest de uma extensão v1 (Otaku Life Teste).
+     SÓ DOCUMENTAÇÃO — não é um módulo do projeto, não tem build.gradle
+     e não entra no build. Ver docs/extensions-v1.md para o formato.
+     Trocar os valores de exemplo (vegitoons / baseUrl) pelos reais. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:label="Vegitoons — Extensão (exemplo)">
+        <!-- O Service pode ser vazio (sem código): só declara a fonte.
+             exported=true é OBRIGATÓRIO — sem ele o host não vê a extensão. -->
+        <service
+            android:name=".ExtensionSourceService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.multifontes.leitor.teste.EXTENSION_SOURCE" />
+            </intent-filter>
+            <meta-data android:name="ext_id" android:value="vegitoons" />
+            <meta-data android:name="ext_name" android:value="Vegitoons" />
+            <meta-data android:name="ext_language" android:value="pt-BR" />
+            <meta-data android:name="ext_version" android:value="1.0" />
+            <meta-data android:name="ext_version_code" android:value="1" />
+            <meta-data android:name="ext_type" android:value="MANGA_API" />
+            <!-- POR PREENCHER: base real da API da Vegitoons. Não inventar URL. -->
+            <meta-data android:name="ext_base_url" android:value="https://api.exemplo.com/v1" />
+            <meta-data android:name="ext_popular" android:value="/popular" />
+            <meta-data android:name="ext_latest" android:value="/latest" />
+            <meta-data android:name="ext_search" android:value="/search" />
+            <meta-data android:name="ext_details" android:value="/details/{id}" />
+            <meta-data android:name="ext_pages" android:value="/pages/{chapterId}" />
+        </service>
+    </application>
+</manifest>

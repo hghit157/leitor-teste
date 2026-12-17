@@ -7,8 +7,10 @@ package com.multifontes.leitor.teste.data.repo
 
 import com.multifontes.leitor.teste.data.api.AnimeFireApi
 import com.multifontes.leitor.teste.data.api.AnimeFireStream
+import com.multifontes.leitor.teste.data.api.MangaSource
 import com.multifontes.leitor.teste.data.api.Sources
 import com.multifontes.leitor.teste.data.api.WorkIdNormalizer
+import com.multifontes.leitor.teste.data.extensions.ExtensionRegistry
 import com.multifontes.leitor.teste.db.FavoriteEntity
 import com.multifontes.leitor.teste.db.HistoryEntity
 import com.multifontes.leitor.teste.db.LibraryDao
@@ -105,25 +107,48 @@ class LibraryRepository(private val dao: LibraryDao) {
 
     // ---------- Catálogo de mangá/manhwa (MangaFlix + Manhastro) ----------
 
-    /** Populares das duas fontes de mangá, sem obras adultas. */
-    suspend fun popularManga(page: Int): List<Work> {
-        val works = mutableListOf<Work>()
-        for (source in Sources.mangaSources) works += source.popular(page)
-        return works.filter { !it.isAdult }
-    }
+    /** Populares das fontes de mangá ativas (embutidas + extensões), sem obras adultas. */
+    suspend fun popularManga(page: Int): List<Work> =
+        aggregateManga { source -> source.popular(page) }
 
-    /** Últimos lançamentos das duas fontes de mangá, sem obras adultas. */
-    suspend fun latestManga(page: Int): List<Work> {
-        val works = mutableListOf<Work>()
-        for (source in Sources.mangaSources) works += source.latest(page)
-        return works.filter { !it.isAdult }
-    }
+    /** Últimos lançamentos das fontes de mangá ativas, sem obras adultas. */
+    suspend fun latestManga(page: Int): List<Work> =
+        aggregateManga { source -> source.latest(page) }
 
-    /** Busca nas duas fontes de mangá, sem obras adultas. */
-    suspend fun searchManga(query: String, page: Int): List<Work> {
+    /** Busca nas fontes de mangá ativas (embutidas + extensões), sem obras adultas. */
+    suspend fun searchManga(query: String, page: Int): List<Work> =
+        aggregateManga { source -> source.search(query, page) }
+
+    /**
+     * Busca global (tarefa 2b): o mesmo que [searchManga] — agrega
+     * TODAS as fontes de mangá ativas, incluindo extensões, com
+     * try/catch por fonte. Ponto de entrada nomeado para a UI.
+     */
+    suspend fun searchAllManga(query: String, page: Int): List<Work> =
+        searchManga(query, page)
+
+    /**
+     * Agrega uma chamada de lista por TODAS as fontes de mangá
+     * ativas (embutidas primeiro, extensões depois), com try/catch
+     * POR FONTE — uma extensão má (ou uma embutida fora do ar) não
+     * mata a busca das outras. Deduplica por workKey e descarta
+     * obras adultas. Mudança de comportamento da 1.5.0: antes, uma
+     * fonte embutida a falhar derrubava a chamada toda; agora só
+     * contribui com nada (o FeedRepository já tratava o erro
+     * por chamada; o isolamento passou a ser por fonte).
+     */
+    private suspend fun aggregateManga(
+        call: suspend (MangaSource) -> List<Work>,
+    ): List<Work> {
         val works = mutableListOf<Work>()
-        for (source in Sources.mangaSources) works += source.search(query, page)
-        return works.filter { !it.isAdult }
+        for (source in ExtensionRegistry.activeMangaSources()) {
+            val result = runCatching { call(source) }.getOrDefault(emptyList())
+            works += result
+        }
+        val seen = HashSet<String>()
+        return works
+            .filter { !it.isAdult }
+            .filter { work -> seen.add(workKey(work)) }
     }
 
     // ---------- Catálogo de anime (AnimeFire) ----------
@@ -154,8 +179,17 @@ class LibraryRepository(private val dao: LibraryDao) {
             SourceId.MANGAFLIX -> Sources.mangaFlix
             SourceId.MANHASTRO -> Sources.manhastro
             SourceId.ANIMEFIRE -> throw IllegalArgumentException("Anime não tem capítulos de mangá")
+            // Extensão v1: resolve pela fonte ativa; sem ela (desinstalada
+            // ou desativada) o erro é claro — a UI mostra "tentar de novo".
+            SourceId.EXTENSION -> ExtensionRegistry.sourceForWork(work)
+                ?: throw IllegalArgumentException("Extensão da obra não instalada ou desativada")
         }
-        val result = source.details(WorkIdNormalizer.normalizeWork(work))
+        val result = if (work.source == SourceId.EXTENSION) {
+            // O id de extensão ("<extensão>::<remoto>") não se normaliza.
+            source.details(work)
+        } else {
+            source.details(WorkIdNormalizer.normalizeWork(work))
+        }
         if (result.first.isAdult) throw IllegalStateException("Conteúdo adulto bloqueado")
         return result
     }
@@ -180,6 +214,8 @@ class LibraryRepository(private val dao: LibraryDao) {
             SourceId.MANGAFLIX -> Sources.mangaFlix
             SourceId.MANHASTRO -> Sources.manhastro
             SourceId.ANIMEFIRE -> throw IllegalArgumentException("Anime não tem páginas de capítulo")
+            SourceId.EXTENSION -> ExtensionRegistry.sourceForChapter(chapter)
+                ?: throw IllegalArgumentException("Extensão do capítulo não instalada ou desativada")
         }
         return source.pages(chapter)
     }
