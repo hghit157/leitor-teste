@@ -175,6 +175,24 @@ no fim desta secção.** Otaku Life normal e jogo intocados.
    baixado tem de ser o próximo por ler, não o seguinte). Num
    anime, o botão não aparece.
 
+### Build #83 FALHOU (17/12/2026 ~16:07, run 50145988530, head `77b804a`)
+- **Falha:** `:app:compileDebugKotlin`, 2 erros em
+  `MainActivity.kt` (linhas 69–70): `Unresolved reference
+  'launch'` + `refresh()` suspensa chamada fora de coroutine.
+  Causa: o `onResume` usa `lifecycleScope.launch`, mas o ficheiro
+  não importava `kotlinx.coroutines.launch` — o `launch` é função
+  de extensão e precisa do import (o `lifecycleScope` em si
+  resolvia). O 2º erro é consequência do 1º.
+- **Fix aplicado localmente (NÃO publicado):** + `import
+  kotlinx.coroutines.launch` em `MainActivity.kt` (a dependência
+  `kotlinx-coroutines-android:1.10.2` já existe no
+  `build.gradle.kts`). Verificado por grep: nenhum outro ficheiro
+  da 1.5.0 usa o `launch` de coroutine sem o import (os `.launch`
+  de `SettingsScreen`/`ExtensionsScreen` são do
+  `ActivityResultLauncher`, não precisam). A validação real é o
+  próximo build no Actions — o check local não cobre ficheiros
+  Compose. **Sem APK da 1.5.0 até o próximo build passar.**
+
 ## 1.4.2 — Ajustes não fecham mais o app + UA nas páginas (15/12/2026)
 
 Versão **1.4.2 / versionCode 6** (mantém o split só arm64-v8a da
